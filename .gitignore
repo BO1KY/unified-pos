@@ -1,0 +1,11 @@
+node_modules
+.next
+out
+.env
+*.tsbuildinfo
+next-env.d.ts
+
+# Local run logs and scratch output
+*.log
+api-test-run.txt
+build*.log

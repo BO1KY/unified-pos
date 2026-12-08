@@ -1,0 +1,33 @@
+@import "tailwindcss";
+
+:root {
+  --brand: #0a7fc7;
+  --brand-dark: #07527f;
+  --surface: #ffffff;
+  --muted: #64748b;
+  --danger: #dc2626;
+  --ok: #15803d;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --surface: #0f172a;
+    --muted: #94a3b8;
+  }
+}
+
+:root[data-theme="dark"] {
+  --surface: #0f172a;
+  --muted: #94a3b8;
+}
+
+html, body { background: #f1f5f9; color: #0f172a; }
+
+/* Thermal receipt. Everything except #receipt is hidden when printing.
+   Paper width and font come from the receipt component (see components/pos/Receipt.tsx). */
+@media print {
+  body * { visibility: hidden !important; }
+  #receipt, #receipt *, #print-area, #print-area * { visibility: visible !important; }
+  #print-area { position: absolute; left: 0; top: 0; width: 100%; }
+  #receipt { position: absolute; left: 0; top: 0; }
+}

@@ -1,0 +1,393 @@
+// Unified SMB Website + POS + Back Office schema.
+// Money is stored as integer minor units (cents) to avoid floating point drift.
+// All core tables carry business_id and/or branch_id for multi-branch support.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  MANAGER
+  CASHIER
+}
+
+enum MovementType {
+  SALE
+  RETURN
+  PURCHASE_RECEIPT
+  ADJUSTMENT
+  DAMAGE
+  TRANSFER
+}
+
+enum ShiftStatus {
+  OPEN
+  CLOSED
+}
+
+enum SaleStatus {
+  COMPLETED
+  VOIDED
+  REFUNDED
+}
+
+enum PaymentMethod {
+  CASH
+  CARD
+  MOBILE_MONEY
+  SPLIT
+  CREDIT
+}
+
+enum PaymentLineMethod {
+  CASH
+  CARD
+  MOBILE_MONEY
+  CREDIT
+}
+
+model Business {
+  id             String   @id @default(cuid())
+  name           String
+  logoUrl        String?  @map("logo_url")
+  taxId          String?  @map("tax_id")
+  currencySymbol String   @default("$") @map("currency_symbol")
+  receiptHeader  String?  @map("receipt_header")
+  receiptFooter  String?  @map("receipt_footer")
+  timezone       String   @default("UTC")
+  tagline        String?
+  defaultTaxRate Decimal  @default(0) @map("default_tax_rate") @db.Decimal(5, 2)
+  brandFont         String   @default("system") @map("brand_font")
+  receiptFont       String   @default("mono") @map("receipt_font")
+  receiptPaperWidth Int      @default(80) @map("receipt_paper_width")
+  receiptAutoPrint  Boolean  @default(false) @map("receipt_auto_print")
+  about          String?
+  phone          String?
+  email          String?
+  address        String?
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  branches   Branch[]
+  users      User[]
+  categories Category[]
+  products   Product[]
+  customers  Customer[]
+  suppliers  Supplier[]
+  inquiries  Inquiry[]
+
+  @@map("businesses")
+}
+
+model Branch {
+  id         String   @id @default(cuid())
+  businessId String   @map("business_id")
+  code       String   @unique // short code printed on receipts, e.g. "MAIN"
+  name       String
+  address    String?
+  phone      String?
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  business  Business       @relation(fields: [businessId], references: [id])
+  users     User[]
+  shifts    PosShift[]
+  sales     Sale[]
+  ledger    StockLedger[]
+  stock     ProductStock[]
+  refunds   Refund[]
+
+  @@index([businessId])
+  @@map("branches")
+}
+
+model User {
+  id           String   @id @default(cuid())
+  businessId   String   @map("business_id")
+  branchId     String   @map("branch_id")
+  name         String
+  email        String   @unique
+  passwordHash String   @map("password_hash")
+  pinCodeHash  String?  @map("pin_code_hash")
+  role         Role     @default(CASHIER)
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  business Business @relation(fields: [businessId], references: [id])
+  branch   Branch   @relation(fields: [branchId], references: [id])
+  sales    Sale[]
+  ledger   StockLedger[]
+  refreshTokens RefreshToken[]
+  customerPayments CustomerPayment[]
+
+  @@index([branchId])
+  @@map("users")
+}
+
+model Category {
+  id         String  @id @default(cuid())
+  businessId String  @map("business_id")
+  name       String
+  products   Product[]
+
+  business Business @relation(fields: [businessId], references: [id])
+
+  @@unique([businessId, name])
+  @@map("categories")
+}
+
+model Product {
+  id                 String   @id @default(cuid())
+  businessId         String   @map("business_id")
+  categoryId         String?  @map("category_id")
+  sku                String
+  barcode            String?
+  name               String
+  description        String?
+  costPrice          Int      @default(0) @map("cost_price")          // cents
+  sellingPrice       Int      @map("selling_price")                   // cents
+  taxRate            Decimal  @default(0) @map("tax_rate") @db.Decimal(5, 2) // percent
+  trackInventory     Boolean  @default(true) @map("track_inventory")
+  isPublicOnWebsite  Boolean  @default(false) @map("is_public_on_website")
+  imageUrl           String?  @map("image_url")
+  isActive           Boolean  @default(true) @map("is_active")
+  lowStockThreshold  Int      @default(5) @map("low_stock_threshold")
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  business Business       @relation(fields: [businessId], references: [id])
+  category Category?      @relation(fields: [categoryId], references: [id])
+  stock    ProductStock[]
+  ledger   StockLedger[]
+  saleItems SaleItem[]
+
+  @@unique([businessId, sku])
+  @@unique([businessId, barcode])
+  @@map("products")
+}
+
+// Cached on-hand quantity per product per branch. Only changed inside a transaction
+// that also writes a StockLedger row. The ledger is the source of truth.
+model ProductStock {
+  productId String   @map("product_id")
+  branchId  String   @map("branch_id")
+  quantity  Int      @default(0)
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  product Product @relation(fields: [productId], references: [id])
+  branch  Branch  @relation(fields: [branchId], references: [id])
+
+  @@id([productId, branchId])
+  @@map("product_stock")
+}
+
+model StockLedger {
+  id             String       @id @default(cuid())
+  productId      String       @map("product_id")
+  branchId       String       @map("branch_id")
+  userId         String       @map("user_id")
+  movementType   MovementType @map("movement_type")
+  quantityChange Int          @map("quantity_change")
+  referenceId    String?      @map("reference_id")
+  notes          String?
+  unitCost       Int?         @map("unit_cost")
+  createdAt      DateTime     @default(now()) @map("created_at")
+
+  product Product @relation(fields: [productId], references: [id])
+  branch  Branch  @relation(fields: [branchId], references: [id])
+  user    User    @relation(fields: [userId], references: [id])
+
+  @@index([productId, createdAt])
+  @@index([branchId, createdAt])
+  @@map("stock_ledger")
+}
+
+model PosShift {
+  id           String      @id @default(cuid())
+  branchId     String      @map("branch_id")
+  openedById   String      @map("opened_by")
+  closedById   String?     @map("closed_by")
+  openingFloat Int         @map("opening_float")  // cents
+  expectedCash Int?        @map("expected_cash")
+  actualCash   Int?        @map("actual_cash")
+  variance     Int?
+  status       ShiftStatus @default(OPEN)
+  openedAt     DateTime    @default(now()) @map("opened_at")
+  closedAt     DateTime?   @map("closed_at")
+
+  branch Branch @relation(fields: [branchId], references: [id])
+  sales  Sale[]
+  customerPayments CustomerPayment[]
+
+  @@index([branchId, status])
+  @@map("pos_shifts")
+}
+
+model Customer {
+  id            String   @id @default(cuid())
+  businessId    String   @map("business_id")
+  name          String
+  phone         String?
+  email         String?
+  taxId         String?  @map("tax_id")
+  creditLimit   Int      @default(0) @map("credit_limit")   // cents, 0 = no credit
+  creditBalance Int      @default(0) @map("credit_balance") // cents owed
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  business Business @relation(fields: [businessId], references: [id])
+  sales    Sale[]
+  payments CustomerPayment[]
+
+  @@map("customers")
+}
+
+model Supplier {
+  id         String   @id @default(cuid())
+  businessId String   @map("business_id")
+  name       String
+  contact    String?
+  email      String?
+  taxId      String?  @map("tax_id")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  business Business @relation(fields: [businessId], references: [id])
+
+  @@map("suppliers")
+}
+
+model Inquiry {
+  id         String   @id @default(cuid())
+  businessId String   @map("business_id")
+  name       String
+  email      String
+  message    String
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  business Business @relation(fields: [businessId], references: [id])
+
+  @@map("inquiries")
+}
+
+model Sale {
+  id              String     @id @default(cuid())
+  receiptNumber   String     @unique @map("receipt_number")
+  clientSaleUuid  String     @unique @map("client_sale_uuid")
+  branchId        String     @map("branch_id")
+  shiftId         String?    @map("shift_id")
+  cashierId       String     @map("cashier_id")
+  customerId      String?    @map("customer_id")
+  subtotal        Int
+  taxTotal        Int        @map("tax_total")
+  discountTotal   Int        @default(0) @map("discount_total")
+  grandTotal      Int        @map("grand_total")
+  refundedTotal   Int        @default(0) @map("refunded_total")
+  paymentMethod   PaymentMethod @map("payment_method")
+  amountTendered  Int        @map("amount_tendered")
+  changeGiven     Int        @default(0) @map("change_given")
+  status          SaleStatus @default(COMPLETED)
+  statusReason    String?    @map("status_reason")
+  offlineCreatedAt DateTime? @map("offline_created_at")
+  syncedAt        DateTime?  @map("synced_at")
+  createdAt       DateTime   @default(now()) @map("created_at")
+
+  branch   Branch       @relation(fields: [branchId], references: [id])
+  shift    PosShift?    @relation(fields: [shiftId], references: [id])
+  cashier  User         @relation(fields: [cashierId], references: [id])
+  customer Customer?    @relation(fields: [customerId], references: [id])
+  items    SaleItem[]
+  payments SalePayment[]
+  refunds  Refund[]
+
+  @@index([branchId, createdAt])
+  @@index([shiftId])
+  @@map("sales")
+}
+
+model SaleItem {
+  id              String  @id @default(cuid())
+  saleId          String  @map("sale_id")
+  productId       String  @map("product_id")
+  productName     String  @map("product_name")
+  quantity        Int
+  refundedQty     Int     @default(0) @map("refunded_qty")
+  unitPrice       Int     @map("unit_price")
+  costPriceAtSale Int     @map("cost_price_at_sale")
+  taxAmount       Int     @map("tax_amount")
+  discountAmount  Int     @default(0) @map("discount_amount")
+  lineTotal       Int     @map("line_total")
+
+  sale    Sale    @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id])
+
+  @@index([saleId])
+  @@map("sale_items")
+}
+
+model SalePayment {
+  id            String            @id @default(cuid())
+  saleId        String            @map("sale_id")
+  method        PaymentLineMethod
+  amountApplied Int               @map("amount_applied")
+  amountTendered Int              @map("amount_tendered")
+
+  sale Sale @relation(fields: [saleId], references: [id], onDelete: Cascade)
+
+  @@index([saleId])
+  @@map("sale_payments")
+}
+
+model Refund {
+  id        String            @id @default(cuid())
+  saleId    String            @map("sale_id")
+  branchId  String            @map("branch_id")
+  shiftId   String?           @map("shift_id")
+  userId    String            @map("user_id")
+  amount    Int
+  method    PaymentLineMethod @default(CASH)
+  reason    String?
+  createdAt DateTime          @default(now()) @map("created_at")
+
+  sale   Sale    @relation(fields: [saleId], references: [id])
+  branch Branch  @relation(fields: [branchId], references: [id])
+
+  @@index([shiftId])
+  @@map("refunds")
+}
+
+// Refresh tokens are stored hashed. Rotated on every refresh; revoked on logout.
+model RefreshToken {
+  id        String    @id @default(cuid())
+  userId    String    @map("user_id")
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at")
+  revokedAt DateTime? @map("revoked_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("refresh_tokens")
+}
+
+// Money received from a credit customer against their account balance.
+model CustomerPayment {
+  id         String   @id @default(cuid())
+  customerId String   @map("customer_id")
+  shiftId    String?  @map("shift_id")
+  userId     String   @map("user_id")
+  amount     Int
+  method     PaymentLineMethod
+  notes      String?
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  customer Customer @relation(fields: [customerId], references: [id])
+  shift    PosShift? @relation(fields: [shiftId], references: [id])
+  user     User     @relation(fields: [userId], references: [id])
+
+  @@index([customerId])
+  @@map("customer_payments")
+}

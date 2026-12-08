@@ -1,0 +1,155 @@
+import { z } from "zod";
+
+const cents = z.number().int().nonnegative();
+
+export const loginSchema = z.object({
+  email: z.string().email(),
+  password: z.string().min(1),
+});
+
+export const pinSchema = z.object({ pin: z.string().regex(/^\d{4,6}$/, "PIN must be 4-6 digits") });
+
+export const productCreateSchema = z.object({
+  sku: z.string().min(1).max(64),
+  barcode: z.string().max(64).optional().nullable(),
+  name: z.string().min(1).max(200),
+  description: z.string().max(2000).optional().nullable(),
+  categoryId: z.string().optional().nullable(),
+  costPrice: cents.default(0),
+  sellingPrice: cents,
+  taxRate: z.number().min(0).max(100).default(0),
+  trackInventory: z.boolean().default(true),
+  isPublicOnWebsite: z.boolean().default(false),
+  imageUrl: z.string().url().optional().nullable(),
+  isActive: z.boolean().default(true),
+  lowStockThreshold: z.number().int().min(0).default(5),
+});
+export const productUpdateSchema = productCreateSchema.partial();
+
+export const stockAdjustSchema = z
+  .object({
+    productId: z.string(),
+    quantity: z.number().int().refine((q) => q !== 0, "Quantity cannot be zero"),
+    movementType: z.enum(["ADJUSTMENT", "DAMAGE", "PURCHASE_RECEIPT"]),
+    unitCost: cents.optional(),
+    supplierId: z.string().optional(),
+    notes: z.string().trim().min(3, "A reason note is required"),
+  })
+  .refine((v) => v.movementType !== "PURCHASE_RECEIPT" || (v.quantity > 0 && v.unitCost !== undefined), {
+    message: "Receiving stock needs a positive quantity and a unit cost",
+  })
+  .refine((v) => v.movementType !== "DAMAGE" || v.quantity < 0, { message: "Damage must reduce stock" });
+
+export const saleLineSchema = z.object({
+  productId: z.string(),
+  quantity: z.number().int().positive(),
+  unitPrice: cents.optional(),
+  discount: cents.optional(),
+});
+
+export const paymentSchema = z.object({
+  method: z.enum(["CASH", "CARD", "MOBILE_MONEY", "CREDIT"]),
+  amount: z.number().int().positive(),
+});
+
+export const saleCreateSchema = z.object({
+  clientSaleUuid: z.string().min(8).max(64),
+  shiftId: z.string().nullable().optional(),
+  customerId: z.string().nullable().optional(),
+  items: z.array(saleLineSchema).min(1).max(200),
+  payments: z.array(paymentSchema).min(1).max(10),
+  cartDiscount: cents.optional(),
+  offlineCreatedAt: z.coerce.date().nullable().optional(),
+});
+
+export const syncSchema = z.object({
+  sales: z.array(saleCreateSchema).min(1).max(200),
+});
+
+export const refundSchema = z.object({
+  items: z.array(z.object({ saleItemId: z.string(), quantity: z.number().int().positive() })).min(1),
+  method: z.enum(["CASH", "CARD", "MOBILE_MONEY", "CREDIT"]).default("CASH"),
+  reason: z.string().trim().min(3),
+});
+
+export const voidSchema = z.object({ reason: z.string().trim().min(3) });
+
+export const shiftOpenSchema = z.object({ openingFloat: cents });
+export const shiftCloseSchema = z.object({ actualCash: cents });
+
+export const userCreateSchema = z.object({
+  name: z.string().min(1).max(100),
+  email: z.string().email(),
+  password: z.string().min(8),
+  role: z.enum(["ADMIN", "MANAGER", "CASHIER"]),
+  branchId: z.string(),
+  pin: z.string().regex(/^\d{4,6}$/).optional(),
+});
+export const userUpdateSchema = z.object({
+  name: z.string().min(1).max(100).optional(),
+  role: z.enum(["ADMIN", "MANAGER", "CASHIER"]).optional(),
+  branchId: z.string().optional(),
+  isActive: z.boolean().optional(),
+  password: z.string().min(8).optional(),
+  pin: z.string().regex(/^\d{4,6}$/).optional(),
+});
+
+export const partySchema = z.object({
+  name: z.string().min(1).max(200),
+  phone: z.string().max(40).optional().nullable(),
+  email: z.string().email().optional().nullable(),
+  taxId: z.string().max(60).optional().nullable(),
+  contact: z.string().max(200).optional().nullable(),
+  creditLimit: cents.optional(),
+});
+
+export const inquirySchema = z.object({
+  name: z.string().min(1).max(120),
+  email: z.string().email(),
+  message: z.string().min(5).max(3000),
+});
+
+const isValidTimezone = (tz: string) => {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+export const businessUpdateSchema = z.object({
+  name: z.string().min(1).max(200).optional(),
+  taxId: z.string().max(60).optional().nullable(),
+  currencySymbol: z.string().max(4).optional(),
+  receiptHeader: z.string().max(500).optional().nullable(),
+  receiptFooter: z.string().max(500).optional().nullable(),
+  timezone: z.string().max(60).refine(isValidTimezone, "Unknown timezone").optional(),
+  tagline: z.string().max(200).optional().nullable(),
+  about: z.string().max(4000).optional().nullable(),
+  phone: z.string().max(40).optional().nullable(),
+  email: z.string().email().optional().nullable(),
+  address: z.string().max(300).optional().nullable(),
+  // Either an http(s) link or an uploaded image embedded as a data URL (png, jpeg, webp or gif).
+  logoUrl: z
+    .string()
+    .max(1_500_000)
+    .regex(/^(https?:\/\/|data:image\/(png|jpeg|webp|gif);base64,)/, "Logo must be an image link or an uploaded image")
+    .optional()
+    .nullable(),
+  defaultTaxRate: z.number().min(0).max(100).optional(),
+  brandFont: z.enum(["system", "serif", "mono"]).optional(),
+  receiptFont: z.enum(["mono", "sans", "serif"]).optional(),
+  receiptPaperWidth: z.union([z.literal(58), z.literal(80)]).optional(),
+  receiptAutoPrint: z.boolean().optional(),
+});
+
+export const partyUpdateSchema = partySchema.partial();
+
+export const customerPaymentSchema = z.object({
+  amount: z.number().int().positive(),
+  method: z.enum(["CASH", "CARD", "MOBILE_MONEY"]),
+  notes: z.string().max(200).optional().nullable(),
+});
+
+export const categoryUpdateSchema = z.object({ name: z.string().trim().min(1).max(100) });
