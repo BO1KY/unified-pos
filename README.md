@@ -76,6 +76,9 @@ Admins set these under **Staff & settings**:
 - **Z report** is the closed shift's final figures, with expected cash, counted cash and variance. Managers and admins read it from *Shift cash-up history*. Once a shift is closed nothing can be added to it, so the Z report does not change afterwards.
 - **Customer accounts:** a customer with a credit limit of 0 cannot buy on account. A payment on account cannot exceed the balance owed and needs an open shift.
 - **Time zones** must be valid IANA names (for example `Africa/Lagos`); reports group days in the business time zone.
+- **Purchase orders** go from draft to sent to supplier, then partly or fully received. Each order is numbered per branch (`PO-MAIN-000001`). Receiving adds stock at the order's unit cost and sets the product's cost price to it. Nothing can be received beyond what is still outstanding. An order can be cancelled only before anything arrives; a partly received order is closed short instead.
+- **Stocktakes** allow one open count per branch. Starting one records the stock shown at that moment. Expected quantities are hidden while counting unless the counter ticks *Show expected*. Completing sets each counted product to its count, with one ADJUSTMENT ledger row per change. Products not counted are left as they were.
+- **Transfers** (`TR-MAIN-000001`) take stock out of the sending branch straight away. The receiving branch adds the full quantities when it receives the transfer. A transfer cannot send more than is on hand, and the sender can cancel it until it is received.
 
 ## Known limits (read before going live)
 
@@ -87,13 +90,17 @@ Admins set these under **Staff & settings**:
 - **Customers and suppliers are archived, not deleted.** Their sales and payments stay. A customer who still owes money cannot be archived until the balance is paid, and archived customers cannot take new sales.
 - **Credit sales** need a customer whose remaining limit covers the credit part. The check is repeated on the server.
 - **Cash in/out and the X report need a connection.** The till disables them while offline. Closing a shift also still needs the server.
+- **Stocktake adjustments use the stock on hand at completion.** Sales made while a count is open show up as variance, so finish counts in a quiet period.
+- **Transfers are received in full.** A shortfall found at the destination is handled with a stocktake there.
+- **Costs are per product, not per batch.** Gross profit uses the cost price in force when each sale was made, so a receipt at a new cost changes later sales only.
+- **Not built:** product variants (sizes, colours) and IMEI or serial tracking.
 
 ## Testing
 
 Two suites run against a running app. Both create real sales, customers, staff and shifts, so run them only against a freshly seeded database, never a live till.
 
 - `scripts/api-test.mjs` (89 checks) covers login and refresh rotation, role permissions, the shift guard, sales and split tender, idempotent resend, offline sync, refunds, voids, stock, customer accounts, reports and staff management.
-- `scripts/scenario-test.mjs` (87 checks) plays out small-business days: a café taking cash, card and split payments, with cash paid out for a delivery and put back from the safe, then X and Z reads; a regular on account with a credit limit; archiving a customer who has paid off their tab; a shop that stops selling below zero stock; a second branch with its own staff and receipt numbers; a till that goes offline and syncs numbered receipts; PIN switching while offline; PIN lockout; and a cash-up that must balance to the cent.
+- `scripts/scenario-test.mjs` (144 checks) plays out small-business days: a café taking cash, card and split payments, with cash paid out for a delivery and put back from the safe, then X and Z reads; a regular on account with a credit limit; archiving a customer who has paid off their tab; a shop that stops selling below zero stock; a second branch with its own staff and receipt numbers; purchasing (orders sent, part and short deliveries, costs updated, a stocktake that finds a surplus and a shortage, and transfers received and cancelled between branches); a till that goes offline and syncs numbered receipts; PIN switching while offline; PIN lockout; and a cash-up that must balance to the cent.
 
 Both suites assume a fresh seed. The login and PIN throttles are stored in the database for 15 minutes, and the API suite triggers them on purpose, so reseed between the two suites:
 

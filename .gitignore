@@ -9,3 +9,8 @@ next-env.d.ts
 *.log
 api-test-run.txt
 build*.log
+
+# Test output and drift checks written by local runs
+api-test-*.out
+scenario-test-*.out
+drift-check.txt

@@ -5,8 +5,8 @@
 //
 // Scenarios: a corner cafe (cash, card, split, receipt order), a regular on account (credit limit,
 // paying down a tab), a customer who moves away (archiving), a shop that stops overselling,
-// a second branch, a till that goes offline (receipt blocks), offline cashier switching, a PIN
-// lockout, and a cash-up that balances to the cent.
+// a second branch, purchasing and stock (orders, receipts, stocktakes, transfers), a till that goes
+// offline (receipt blocks), offline cashier switching, a PIN lockout, and a cash-up that balances to the cent.
 import { pbkdf2Sync, randomUUID } from "node:crypto";
 
 const BASE = process.env.BASE ?? "http://127.0.0.1:3100";
@@ -340,6 +340,195 @@ async function main() {
 
   r = await harbourCashier.post("/api/v1/shifts/close", { actualCash: 5000 });
   check("Harbour closes with no cash variance (card sale only)", r.status === 200 && r.data.variance === 0, r);
+
+  // ---------------------------------------------------------------------------------------------
+  section("Purchasing and stock: orders, receipts, stocktakes and transfers");
+  const mainCode = me.branch.code;
+  r = await admin.get("/api/v1/auth/me");
+  check("admin works from the Main branch, the same as the cashier", r.data.branch.id === mainBranchId, r);
+
+  r = await admin.post("/api/v1/suppliers", { name: "Roast and Bake Wholesale", email: "orders@example.com", phone: "+1 555 0140" });
+  check("admin adds a supplier", r.status === 201, r);
+  const supplier = r.data;
+
+  r = await cashier.get("/api/v1/purchase-orders");
+  check("cashier cannot see purchase orders", r.status === 403, r);
+  r = await cashier.post("/api/v1/purchase-orders", { supplierId: supplier.id, lines: [{ productId: espresso.id, quantity: 1, unitCost: 60 }] });
+  check("cashier cannot raise a purchase order", r.status === 403, r);
+  r = await cashier.get("/api/v1/stocktakes");
+  check("cashier cannot see stocktakes", r.status === 403, r);
+  r = await cashier.get("/api/v1/transfers");
+  check("cashier cannot see transfers", r.status === 403, r);
+
+  const coldBefore = await stockOf(cashier, "DR-002");
+  const sourBefore = await stockOf(cashier, "BK-003");
+
+  // Purchase orders: validation, then a full delivery in two parts.
+  r = await admin.post("/api/v1/purchase-orders", { supplierId: "not-a-supplier", lines: [{ productId: coldBrew.id, quantity: 1, unitCost: 300 }] });
+  check("a purchase order for an unknown supplier is refused", r.status === 422, r);
+  r = await admin.post("/api/v1/purchase-orders", { supplierId: supplier.id, lines: [] });
+  check("a purchase order with no lines is refused", r.status === 422, r);
+  r = await admin.post("/api/v1/purchase-orders", {
+    supplierId: supplier.id,
+    lines: [
+      { productId: coldBrew.id, quantity: 2, unitCost: 300 },
+      { productId: coldBrew.id, quantity: 3, unitCost: 300 },
+    ],
+  });
+  check("a product can appear only once on an order", r.status === 422, r);
+
+  r = await admin.post("/api/v1/purchase-orders", {
+    supplierId: supplier.id,
+    notes: "Weekly bake and brew order",
+    lines: [
+      { productId: coldBrew.id, quantity: 10, unitCost: 300 },
+      { productId: sourdough.id, quantity: 6, unitCost: 450 },
+    ],
+  });
+  check("a draft order is numbered from the branch code", r.status === 201 && r.data.number === `PO-${mainCode}-000001` && r.data.status === "DRAFT", r);
+  const po1 = r.data;
+  const coldLine = po1.lines.find((l) => l.productId === coldBrew.id);
+  const sourLine = po1.lines.find((l) => l.productId === sourdough.id);
+
+  r = await admin.post(`/api/v1/purchase-orders/${po1.id}/receive`, { lines: [{ lineId: coldLine.id, quantity: 1 }] });
+  check("stock cannot be received against a draft order", r.status === 409, r);
+  r = await admin.post(`/api/v1/purchase-orders/${po1.id}/order`, {});
+  check("the order is sent to the supplier", r.status === 200 && r.data.status === "ORDERED" && r.data.orderedAt !== null, r);
+  r = await admin.post(`/api/v1/purchase-orders/${po1.id}/order`, {});
+  check("an order cannot be sent twice", r.status === 409, r);
+  r = await admin.post(`/api/v1/purchase-orders/${po1.id}/receive`, { lines: [{ lineId: coldLine.id, quantity: 11 }] });
+  check("more cold brew cannot be received than is outstanding", r.status === 422, r);
+  r = await admin.post(`/api/v1/purchase-orders/${po1.id}/receive`, { lines: [{ lineId: coldLine.id, quantity: 4 }] });
+  check("a part delivery moves the order to partly received", r.status === 200 && r.data.status === "PARTIAL", r);
+  check("received cold brew is added to the branch", (await stockOf(cashier, "DR-002")) === coldBefore + 4);
+  r = await admin.post(`/api/v1/purchase-orders/${po1.id}/cancel`, {});
+  check("an order with stock already received cannot be cancelled", r.status === 409, r);
+  r = await admin.get("/api/v1/products");
+  check("receiving sets the cost price to what was paid", r.data.find((p) => p.sku === "DR-002")?.costPrice === 300, r.data?.length);
+
+  r = await admin.post(`/api/v1/purchase-orders/${po1.id}/receive`, {
+    lines: [
+      { lineId: coldLine.id, quantity: 6 },
+      { lineId: sourLine.id, quantity: 6 },
+    ],
+  });
+  check("the rest of the delivery closes the order as received", r.status === 200 && r.data.status === "RECEIVED" && r.data.closedAt !== null, r);
+  check("the full order is in stock: cold brew up 10, sourdough up 6", (await stockOf(cashier, "DR-002")) === coldBefore + 10 && (await stockOf(cashier, "BK-003")) === sourBefore + 6);
+  r = await admin.post(`/api/v1/purchase-orders/${po1.id}/receive`, { lines: [{ lineId: sourLine.id, quantity: 1 }] });
+  check("a received order cannot be received again", r.status === 409, r);
+
+  // A short delivery: close the rest without waiting for it.
+  r = await admin.post("/api/v1/purchase-orders", { supplierId: supplier.id, lines: [{ productId: sourdough.id, quantity: 5, unitCost: 450 }] });
+  const po2 = r.data;
+  await admin.post(`/api/v1/purchase-orders/${po2.id}/order`, {});
+  r = await admin.post(`/api/v1/purchase-orders/${po2.id}/receive`, { lines: [{ lineId: po2.lines[0].id, quantity: 3 }] });
+  check("a short delivery is partly received", r.status === 200 && r.data.status === "PARTIAL", r);
+  r = await admin.post(`/api/v1/purchase-orders/${po2.id}/close`, {});
+  check("the outstanding two loaves are closed short", r.status === 200 && r.data.status === "RECEIVED" && r.data.closedAt !== null, r);
+  check("only the 3 delivered loaves from that order are added", (await stockOf(cashier, "BK-003")) === sourBefore + 9);
+
+  r = await admin.post("/api/v1/purchase-orders", { supplierId: supplier.id, lines: [{ productId: coldBrew.id, quantity: 4, unitCost: 300 }] });
+  const po3 = r.data;
+  r = await admin.post(`/api/v1/purchase-orders/${po3.id}/cancel`, {});
+  check("a draft order can be cancelled", r.status === 200 && r.data.status === "CANCELLED", r);
+  r = await admin.post(`/api/v1/purchase-orders/${po3.id}/order`, {});
+  check("a cancelled order cannot be sent", r.status === 409, r);
+
+  // Stocktake: the count starts from the stock shown now. Count espresso over, sourdough under.
+  r = await admin.post("/api/v1/stocktakes", { name: "Monthly count" });
+  check("a stocktake lists every active tracked product", r.status === 201 && r.data.status === "OPEN", r);
+  const count = r.data;
+  const trackedCount = (await admin.get("/api/v1/products")).data.filter((p) => p.trackInventory && p.isActive).length;
+  check("the count covers every active tracked product", count.lines.length === trackedCount, [count.lines.length, trackedCount]);
+  const espressoLine = count.lines.find((l) => l.product.sku === "DR-001");
+  const sourdoughLine = count.lines.find((l) => l.product.sku === "BK-003");
+  check("expected quantities are what the branch holds at the start", espressoLine.expectedQuantity === (await stockOf(cashier, "DR-001")));
+  r = await admin.post("/api/v1/stocktakes", { name: "Second count" });
+  check("only one count can be open per branch", r.status === 409, r);
+  r = await admin.post(`/api/v1/stocktakes/${count.id}/complete`, {});
+  check("a count with nothing counted cannot be completed", r.status === 422, r);
+  r = await admin.req("PUT", `/api/v1/stocktakes/${count.id}/counts`, { counts: [{ productId: "not-on-this-count", countedQuantity: 1 }] });
+  check("a count for a product not on the stocktake is refused", r.status === 422, r);
+
+  const sourdoughCounted = Math.max(0, sourdoughLine.expectedQuantity - 2);
+  r = await admin.req("PUT", `/api/v1/stocktakes/${count.id}/counts`, {
+    counts: [
+      { productId: espressoLine.productId, countedQuantity: espressoLine.expectedQuantity + 3 },
+      { productId: sourdoughLine.productId, countedQuantity: sourdoughCounted },
+    ],
+  });
+  check("two products are counted and saved", r.status === 200 && r.data.lines.filter((l) => l.countedQuantity !== null).length === 2, r);
+  r = await admin.post(`/api/v1/stocktakes/${count.id}/complete`, {});
+  check("completing the count reports the adjustments", r.status === 200 && r.data.adjusted >= 1 && r.data.notCounted === trackedCount - 2, r);
+  check("espresso stock is set to the count (surplus of 3)", (await stockOf(cashier, "DR-001")) === espressoLine.expectedQuantity + 3);
+  check("sourdough stock is set to the count (shortage of 2)", (await stockOf(cashier, "BK-003")) === sourdoughCounted);
+  r = await admin.req("PUT", `/api/v1/stocktakes/${count.id}/counts`, { counts: [{ productId: espressoLine.productId, countedQuantity: 1 }] });
+  check("a completed count cannot be changed", r.status === 409, r);
+  r = await admin.post(`/api/v1/stocktakes/${count.id}/complete`, {});
+  check("a completed count cannot be completed twice", r.status === 409, r);
+  r = await admin.post("/api/v1/stocktakes", { name: "Spot check" });
+  const spot = r.data;
+  check("a new count can start once the last one is finished", r.status === 201, r);
+  r = await admin.post(`/api/v1/stocktakes/${spot.id}/cancel`, {});
+  check("a count can be cancelled without adjusting stock", r.status === 200 && r.data.status === "CANCELLED", r);
+  check("cancelling changed no stock", (await stockOf(cashier, "DR-001")) === espressoLine.expectedQuantity + 3);
+
+  // Transfers: Main sends to Harbour, Harbour receives, and the sender can cancel before that.
+  r = await admin.post("/api/v1/users", {
+    name: "Harbour Manager",
+    email: "harbour.manager@example.com",
+    password: "HarbourManager!2026",
+    role: "MANAGER",
+    branchId: harbour.id,
+  });
+  check("a manager is added to the Harbour branch", r.status === 201 && r.data.branchId === harbour.id, r);
+  const harbourManager = new Client("harbour-manager");
+  r = await harbourManager.post("/api/v1/auth/login", { email: "harbour.manager@example.com", password: "HarbourManager!2026" });
+  check("the Harbour manager signs in", r.status === 200, r);
+
+  r = await admin.post("/api/v1/transfers", { toBranchId: mainBranchId, lines: [{ productId: coldBrew.id, quantity: 1 }] });
+  check("a branch cannot send stock to itself", r.status === 422, r);
+  const coldBeforeTransfer = await stockOf(cashier, "DR-002");
+  r = await admin.post("/api/v1/transfers", { toBranchId: harbour.id, lines: [{ productId: coldBrew.id, quantity: 999999 }] });
+  check("a transfer is refused when the branch lacks the stock", r.status === 422 && /Not enough stock to transfer/.test(r.error?.message ?? ""), r);
+  check("a refused transfer moves no stock", (await stockOf(cashier, "DR-002")) === coldBeforeTransfer);
+
+  const coldMainBefore = await stockOf(cashier, "DR-002");
+  const sourMainBefore = await stockOf(cashier, "BK-003");
+  const harbourColdBefore = await stockOf(harbourManager, "DR-002");
+  const harbourSourBefore = await stockOf(harbourManager, "BK-003");
+  r = await admin.post("/api/v1/transfers", {
+    toBranchId: harbour.id,
+    notes: "Harbour weekend stock",
+    lines: [
+      { productId: coldBrew.id, quantity: 3 },
+      { productId: sourdough.id, quantity: 2 },
+    ],
+  });
+  check("a transfer is numbered from the sending branch", r.status === 201 && r.data.number === `TR-${mainCode}-000001` && r.data.status === "SENT", r);
+  const tr1 = r.data;
+  check("sending takes the stock out of this branch straight away", (await stockOf(cashier, "DR-002")) === coldMainBefore - 3 && (await stockOf(cashier, "BK-003")) === sourMainBefore - 2);
+  r = await admin.post(`/api/v1/transfers/${tr1.id}/receive`, {});
+  check("the sending branch cannot receive its own transfer", r.status === 404, r);
+  r = await harbourManager.post(`/api/v1/transfers/${tr1.id}/cancel`, {});
+  check("the receiving branch cannot cancel a transfer it did not send", r.status === 404, r);
+  check("Harbour has no extra stock until it receives the transfer", (await stockOf(harbourManager, "DR-002")) === harbourColdBefore);
+  r = await harbourManager.post(`/api/v1/transfers/${tr1.id}/receive`, {});
+  check("Harbour receives the transfer", r.status === 200 && r.data.status === "RECEIVED" && r.data.receivedAt !== null, r);
+  check("Harbour stock goes up by what arrived", (await stockOf(harbourManager, "DR-002")) === harbourColdBefore + 3 && (await stockOf(harbourManager, "BK-003")) === harbourSourBefore + 2);
+  r = await harbourManager.post(`/api/v1/transfers/${tr1.id}/receive`, {});
+  check("a received transfer cannot be received twice", r.status === 409, r);
+
+  r = await admin.post("/api/v1/transfers", { toBranchId: harbour.id, lines: [{ productId: espresso.id, quantity: 5 }] });
+  const tr2 = r.data;
+  const espressoAfterSend = await stockOf(cashier, "DR-001");
+  r = await admin.post(`/api/v1/transfers/${tr2.id}/cancel`, {});
+  check("the sender can cancel a transfer that has not been received, and the stock comes back", r.status === 200 && r.data.status === "CANCELLED" && (await stockOf(cashier, "DR-001")) === espressoAfterSend + 5, r);
+  r = await harbourManager.post(`/api/v1/transfers/${tr2.id}/receive`, {});
+  check("a cancelled transfer cannot be received", r.status === 409, r);
+
+  r = await admin.get("/api/v1/stock/ledger");
+  check("transfers and receipts appear in the stock ledger", r.data.some((x) => x.movementType === "TRANSFER" && x.quantityChange === -3) && r.data.some((x) => x.movementType === "PURCHASE_RECEIPT"), r.data?.length);
 
   // ---------------------------------------------------------------------------------------------
   section("Till goes offline: numbered receipts from a reserved block");

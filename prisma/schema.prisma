@@ -57,6 +57,26 @@ enum CashMovementKind {
   PAID_OUT
 }
 
+enum PurchaseOrderStatus {
+  DRAFT
+  ORDERED
+  PARTIAL
+  RECEIVED
+  CANCELLED
+}
+
+enum StocktakeStatus {
+  OPEN
+  COMPLETED
+  CANCELLED
+}
+
+enum TransferStatus {
+  SENT
+  RECEIVED
+  CANCELLED
+}
+
 model Business {
   id             String   @id @default(cuid())
   name           String
@@ -102,6 +122,9 @@ model Branch {
   phone      String?
   // Last receipt number issued by this branch. Receipts are numbered from it, in order.
   receiptSeq Int      @default(0) @map("receipt_seq")
+  // Last purchase order and transfer numbers issued by this branch (PO-MAIN-000001, TR-MAIN-000001).
+  purchaseOrderSeq Int @default(0) @map("purchase_order_seq")
+  transferSeq      Int @default(0) @map("transfer_seq")
   createdAt  DateTime @default(now()) @map("created_at")
 
   business  Business       @relation(fields: [businessId], references: [id])
@@ -112,6 +135,10 @@ model Branch {
   stock     ProductStock[]
   refunds   Refund[]
   receiptBlocks ReceiptBlock[]
+  purchaseOrders PurchaseOrder[]
+  stocktakes     Stocktake[]
+  transfersOut   StockTransfer[] @relation("TransferFrom")
+  transfersIn    StockTransfer[] @relation("TransferTo")
 
   @@index([businessId])
   @@map("branches")
@@ -178,6 +205,9 @@ model Product {
   stock    ProductStock[]
   ledger   StockLedger[]
   saleItems SaleItem[]
+  purchaseOrderLines PurchaseOrderLine[]
+  stocktakeLines     StocktakeLine[]
+  transferLines      StockTransferLine[]
 
   @@unique([businessId, sku])
   @@unique([businessId, barcode])
@@ -291,6 +321,7 @@ model Supplier {
   createdAt  DateTime @default(now()) @map("created_at")
 
   business Business @relation(fields: [businessId], references: [id])
+  purchaseOrders PurchaseOrder[]
 
   @@map("suppliers")
 }
@@ -451,4 +482,108 @@ model CustomerPayment {
 
   @@index([customerId])
   @@map("customer_payments")
+}
+
+// A purchase order to a supplier for one branch. Receiving it adds stock with PURCHASE_RECEIPT rows.
+model PurchaseOrder {
+  id          String              @id @default(cuid())
+  number      String              @unique // PO-MAIN-000001
+  branchId    String              @map("branch_id")
+  supplierId  String              @map("supplier_id")
+  status      PurchaseOrderStatus @default(DRAFT)
+  notes       String?
+  createdById String              @map("created_by")
+  orderedAt   DateTime?           @map("ordered_at")
+  closedAt    DateTime?           @map("closed_at")
+  createdAt   DateTime            @default(now()) @map("created_at")
+  updatedAt   DateTime            @updatedAt @map("updated_at")
+
+  branch   Branch              @relation(fields: [branchId], references: [id])
+  supplier Supplier            @relation(fields: [supplierId], references: [id])
+  lines    PurchaseOrderLine[]
+
+  @@index([branchId, status])
+  @@map("purchase_orders")
+}
+
+model PurchaseOrderLine {
+  id               String  @id @default(cuid())
+  purchaseOrderId  String  @map("purchase_order_id")
+  productId        String  @map("product_id")
+  quantityOrdered  Int     @map("quantity_ordered")
+  quantityReceived Int     @default(0) @map("quantity_received")
+  unitCost         Int     @map("unit_cost") // cents
+
+  purchaseOrder PurchaseOrder @relation(fields: [purchaseOrderId], references: [id])
+  product       Product       @relation(fields: [productId], references: [id])
+
+  @@index([purchaseOrderId])
+  @@map("purchase_order_lines")
+}
+
+// A physical count of one branch's shelves. Counted quantities replace on-hand stock when it completes.
+model Stocktake {
+  id            String          @id @default(cuid())
+  branchId      String          @map("branch_id")
+  name          String
+  status        StocktakeStatus @default(OPEN)
+  startedById   String          @map("started_by")
+  completedById String?         @map("completed_by")
+  startedAt     DateTime        @default(now()) @map("started_at")
+  completedAt   DateTime?       @map("completed_at")
+
+  branch Branch          @relation(fields: [branchId], references: [id])
+  lines  StocktakeLine[]
+
+  @@index([branchId, status])
+  @@map("stocktakes")
+}
+
+model StocktakeLine {
+  id               String  @id @default(cuid())
+  stocktakeId      String  @map("stocktake_id")
+  productId        String  @map("product_id")
+  expectedQuantity Int     @map("expected_quantity") // on hand when the count started
+  countedQuantity  Int?    @map("counted_quantity")  // null until counted
+
+  stocktake Stocktake @relation(fields: [stocktakeId], references: [id])
+  product   Product   @relation(fields: [productId], references: [id])
+
+  @@unique([stocktakeId, productId])
+  @@map("stocktake_lines")
+}
+
+// Stock sent from one branch to another. Stock leaves the sender when sent and arrives when received.
+model StockTransfer {
+  id           String         @id @default(cuid())
+  number       String         @unique // TR-MAIN-000001
+  fromBranchId String         @map("from_branch_id")
+  toBranchId   String         @map("to_branch_id")
+  status       TransferStatus @default(SENT)
+  notes        String?
+  sentById     String         @map("sent_by")
+  receivedById String?        @map("received_by")
+  sentAt       DateTime       @default(now()) @map("sent_at")
+  receivedAt   DateTime?      @map("received_at")
+
+  fromBranch Branch              @relation("TransferFrom", fields: [fromBranchId], references: [id])
+  toBranch   Branch              @relation("TransferTo", fields: [toBranchId], references: [id])
+  lines      StockTransferLine[]
+
+  @@index([fromBranchId, status])
+  @@index([toBranchId, status])
+  @@map("stock_transfers")
+}
+
+model StockTransferLine {
+  id         String @id @default(cuid())
+  transferId String @map("transfer_id")
+  productId  String @map("product_id")
+  quantity   Int
+
+  transfer StockTransfer @relation(fields: [transferId], references: [id])
+  product  Product       @relation(fields: [productId], references: [id])
+
+  @@index([transferId])
+  @@map("stock_transfer_lines")
 }

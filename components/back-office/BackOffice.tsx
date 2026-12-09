@@ -6,6 +6,7 @@ import { api } from "../../lib/api-client";
 import { setDefaultCurrency } from "./shared";
 import { Dashboard } from "./Dashboard";
 import { Inventory } from "./Inventory";
+import { Purchasing } from "./Purchasing";
 import { Ledger } from "./Ledger";
 import { SalesPanel } from "./SalesPanel";
 import { ShiftsPanel, ReportsPanel } from "./ReportsPanel";
@@ -17,6 +18,7 @@ type Me = { id: string; name: string; role: "ADMIN" | "MANAGER" | "CASHIER" };
 const TABS = [
   { key: "dashboard", label: "Dashboard" },
   { key: "inventory", label: "Inventory" },
+  { key: "purchasing", label: "Purchasing" },
   { key: "ledger", label: "Stock ledger" },
   { key: "sales", label: "Sales" },
   { key: "shifts", label: "Shifts" },
@@ -76,6 +78,7 @@ export function BackOffice() {
       <main className="mx-auto w-full max-w-7xl flex-1 p-4 sm:p-6">
         {tab === "dashboard" && <Dashboard />}
         {tab === "inventory" && <Inventory role={me.role} />}
+        {tab === "purchasing" && <Purchasing />}
         {tab === "ledger" && <Ledger />}
         {tab === "sales" && <SalesPanel role={me.role} />}
         {tab === "shifts" && <ShiftsPanel />}

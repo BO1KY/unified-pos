@@ -91,6 +91,40 @@ export const cashMovementSchema = z.object({
   reason: z.string().trim().min(2).max(200),
 });
 
+// Purchasing and stock. A product can appear once per document.
+const quantityInt = z.number().int().positive().max(1_000_000);
+const oncePerProduct = (lines: { productId: string }[]) => new Set(lines.map((l) => l.productId)).size === lines.length;
+
+export const purchaseOrderCreateSchema = z.object({
+  supplierId: z.string().min(1),
+  notes: z.string().trim().max(500).optional().nullable(),
+  lines: z
+    .array(z.object({ productId: z.string().min(1), quantity: quantityInt, unitCost: cents }))
+    .min(1)
+    .max(200)
+    .refine(oncePerProduct, "Each product can appear only once"),
+});
+export const purchaseOrderReceiveSchema = z.object({
+  lines: z.array(z.object({ lineId: z.string().min(1), quantity: quantityInt })).min(1).max(200),
+});
+export const stocktakeStartSchema = z.object({ name: z.string().trim().min(2).max(100) });
+export const stocktakeCountsSchema = z.object({
+  counts: z
+    .array(z.object({ productId: z.string().min(1), countedQuantity: z.number().int().nonnegative().max(1_000_000) }))
+    .min(1)
+    .max(500)
+    .refine(oncePerProduct, "Each product can be counted only once"),
+});
+export const transferCreateSchema = z.object({
+  toBranchId: z.string().min(1),
+  notes: z.string().trim().max(500).optional().nullable(),
+  lines: z
+    .array(z.object({ productId: z.string().min(1), quantity: quantityInt }))
+    .min(1)
+    .max(200)
+    .refine(oncePerProduct, "Each product can appear only once"),
+});
+
 export const userCreateSchema = z.object({
   name: z.string().min(1).max(100),
   email: z.string().email(),

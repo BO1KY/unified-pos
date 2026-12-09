@@ -4,6 +4,7 @@ import type { Session } from "./auth";
 import { ApiError } from "./http";
 import { allocate } from "./money";
 import { acceptOfflineReceiptNumber, nextReceiptNumber } from "./receipts";
+import { moveStock } from "./stock";
 
 type Tx = Parameters<Parameters<PrismaClient["$transaction"]>[0]>[0];
 
@@ -37,60 +38,6 @@ export async function currentOpenShift(branchId: string) {
 // Moves stock out (negative change) or in (positive change), always with a ledger row.
 // `strict` refuses a sale that would take stock below zero. The check is a conditional UPDATE,
 // so two tills cannot both sell the last unit.
-async function moveStock(
-  tx: Tx,
-  args: {
-    productId: string;
-    branchId: string;
-    userId: string;
-    change: number;
-    type: MovementType;
-    referenceId?: string;
-    notes?: string;
-    label?: string;
-    strict?: boolean;
-  },
-) {
-  const key = { productId_branchId: { productId: args.productId, branchId: args.branchId } };
-  if (args.strict && args.change < 0) {
-    const done = await tx.productStock.updateMany({
-      where: { productId: args.productId, branchId: args.branchId, quantity: { gte: -args.change } },
-      data: { quantity: { decrement: -args.change } },
-    });
-    if (done.count !== 1) {
-      const current = await tx.productStock.findUnique({ where: key });
-      throw new ApiError(422, `Not enough stock to sell ${args.label ?? "this item"}`, { onHand: current?.quantity ?? 0 });
-    }
-    await tx.stockLedger.create({
-      data: {
-        productId: args.productId,
-        branchId: args.branchId,
-        userId: args.userId,
-        movementType: args.type,
-        quantityChange: args.change,
-        referenceId: args.referenceId,
-        notes: args.notes,
-      },
-    });
-    return;
-  }
-  await tx.stockLedger.create({
-    data: {
-      productId: args.productId,
-      branchId: args.branchId,
-      userId: args.userId,
-      movementType: args.type,
-      quantityChange: args.change,
-      referenceId: args.referenceId,
-      notes: args.notes,
-    },
-  });
-  await tx.productStock.upsert({
-    where: key,
-    create: { productId: args.productId, branchId: args.branchId, quantity: args.change },
-    update: { quantity: { increment: args.change } },
-  });
-}
 
 export async function createSale(session: Session, input: CreateSaleInput) {
   // Idempotency: a retried or re-synced sale returns the original record.
