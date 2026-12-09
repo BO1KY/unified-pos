@@ -52,6 +52,11 @@ enum PaymentLineMethod {
   CREDIT
 }
 
+enum CashMovementKind {
+  PAID_IN
+  PAID_OUT
+}
+
 model Business {
   id             String   @id @default(cuid())
   name           String
@@ -231,9 +236,28 @@ model PosShift {
   branch Branch @relation(fields: [branchId], references: [id])
   sales  Sale[]
   customerPayments CustomerPayment[]
+  cashMovements    CashMovement[]
 
   @@index([branchId, status])
   @@map("pos_shifts")
+}
+
+// Cash taken out of or put into the drawer during an open shift (paid out to a supplier, change
+// fetched from the safe). Always a positive amount; the kind says which way it moves.
+model CashMovement {
+  id        String           @id @default(cuid())
+  shiftId   String           @map("shift_id")
+  branchId  String           @map("branch_id")
+  userId    String           @map("user_id")
+  kind      CashMovementKind
+  amount    Int              // cents, always positive
+  reason    String
+  createdAt DateTime         @default(now()) @map("created_at")
+
+  shift PosShift @relation(fields: [shiftId], references: [id])
+
+  @@index([shiftId])
+  @@map("cash_movements")
 }
 
 model Customer {

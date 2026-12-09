@@ -292,27 +292,97 @@ type ShiftRow = {
   expectedCash: number | null; actualCash: number | null; variance: number | null;
 };
 
+type ZReport = {
+  openedAt: string; closedAt: string | null; openingFloat: number;
+  sales: { count: number; voided: number; grossTotal: number; taxTotal: number };
+  paymentsByMethod: Record<string, number>;
+  refunds: { count: number; total: number };
+  cashMovements: {
+    paidIn: number; paidOut: number;
+    items: { id: string; kind: "PAID_IN" | "PAID_OUT"; amount: number; reason: string; createdAt: string }[];
+  };
+  expectedCash: number; actualCash: number | null; variance: number | null;
+};
+
 export function ShiftsPanel() {
   const [shifts, setShifts] = useState<ShiftRow[]>([]);
+  const [z, setZ] = useState<ZReport | null>(null);
   const { error, run } = useAction();
   useEffect(() => {
     run(async () => setShifts(await api<ShiftRow[]>("/api/v1/shifts")));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  async function openZ(id: string) {
+    setZ(null);
+    await run(async () => setZ(await api<ZReport>(`/api/v1/shifts/${id}/z-report`)));
+  }
+
   return (
-    <Card title="Shift cash-up history">
-      {error && <p role="alert" className="mb-3 text-sm text-red-600">{error}</p>}
-      <Table
-        head={["Opened", "Closed", "Float", "Expected", "Counted", "Variance"]}
-        rows={shifts.map((s) => [
-          new Date(s.openedAt).toLocaleString(),
-          s.closedAt ? new Date(s.closedAt).toLocaleString() : <span key="open" className="font-semibold text-green-700">Open</span>,
-          money(s.openingFloat),
-          money(s.expectedCash),
-          money(s.actualCash),
-          s.variance === null ? "—" : <span key="variance" className={s.variance === 0 ? "" : "font-semibold text-red-600"}>{money(s.variance)}</span>,
-        ])}
-      />
-    </Card>
+    <>
+      <Card title="Shift cash-up history">
+        {error && <p role="alert" className="mb-3 text-sm text-red-600">{error}</p>}
+        <Table
+          head={["Opened", "Closed", "Float", "Expected", "Counted", "Variance", "Report"]}
+          rows={shifts.map((s) => [
+            new Date(s.openedAt).toLocaleString(),
+            s.closedAt ? new Date(s.closedAt).toLocaleString() : <span key="open" className="font-semibold text-green-700">Open</span>,
+            money(s.openingFloat),
+            money(s.expectedCash),
+            money(s.actualCash),
+            s.variance === null ? "—" : <span key="variance" className={s.variance === 0 ? "" : "font-semibold text-red-600"}>{money(s.variance)}</span>,
+            s.closedAt ? <button key="z" className={btnGhost} onClick={() => openZ(s.id)}>Z report</button> : "—",
+          ])}
+        />
+      </Card>
+      {z && (
+        <Card title={`Z report, opened ${new Date(z.openedAt).toLocaleString()}`}>
+          <ZReportView z={z} />
+        </Card>
+      )}
+    </>
+  );
+}
+
+function ZReportView({ z }: { z: ZReport }) {
+  const lines: [string, string][] = [
+    ["Opening float", money(z.openingFloat)],
+    ["Sales", `${z.sales.count} for ${money(z.sales.grossTotal)}${z.sales.voided ? `, ${z.sales.voided} voided` : ""}`],
+    ["Tax included", money(z.sales.taxTotal)],
+    ...Object.entries(z.paymentsByMethod)
+      .filter(([, v]) => v !== 0)
+      .map(([m, v]): [string, string] => [`${m.toLowerCase().replace("_", " ")} takings`, money(v)]),
+    ["Refunds", `${z.refunds.count} for ${money(z.refunds.total)}`],
+    ["Paid in", money(z.cashMovements.paidIn)],
+    ["Paid out", money(z.cashMovements.paidOut)],
+    ["Expected cash", money(z.expectedCash)],
+    ["Counted", money(z.actualCash)],
+    ["Variance", z.variance === null ? "—" : money(z.variance)],
+  ];
+  return (
+    <>
+      <dl className="grid gap-1 text-sm sm:grid-cols-2">
+        {lines.map(([k, v]) => (
+          <div key={k} className="flex justify-between gap-4 border-b border-slate-100 py-1">
+            <dt className="text-slate-600">{k}</dt>
+            <dd className="font-medium">{v}</dd>
+          </div>
+        ))}
+      </dl>
+      {z.cashMovements.items.length > 0 && (
+        <div className="mt-4">
+          <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">Cash in and out</p>
+          <Table
+            head={["Time", "Kind", "Reason", "Amount"]}
+            rows={z.cashMovements.items.map((m) => [
+              new Date(m.createdAt).toLocaleTimeString(),
+              m.kind === "PAID_OUT" ? "Paid out" : "Paid in",
+              m.reason,
+              money(m.amount),
+            ])}
+          />
+        </div>
+      )}
+    </>
   );
 }

@@ -84,6 +84,12 @@ export const voidSchema = z.object({ reason: z.string().trim().min(3) });
 
 export const shiftOpenSchema = z.object({ openingFloat: cents });
 export const shiftCloseSchema = z.object({ actualCash: cents });
+// Cash taken out of or put into the drawer. The amount is always positive; the kind gives the direction.
+export const cashMovementSchema = z.object({
+  kind: z.enum(["PAID_IN", "PAID_OUT"]),
+  amount: z.number().int().positive().max(10_000_000),
+  reason: z.string().trim().min(2).max(200),
+});
 
 export const userCreateSchema = z.object({
   name: z.string().min(1).max(100),

@@ -159,6 +159,32 @@ async function main() {
   check("split sale (cash and card) is recorded as SPLIT", r.status === 201 && r.data.paymentMethod === "SPLIT", r);
   drawerCash += 300;
 
+  section("Register items: cash in and out, X report, Z report");
+  r = await cashier.post("/api/v1/shifts/current/cash-movements", { kind: "PAID_OUT", amount: 500, reason: "Milk delivery" });
+  check("cashier pays $5.00 out of the drawer for a milk delivery", r.status === 201 && r.data.kind === "PAID_OUT", r);
+  r = await cashier.post("/api/v1/shifts/current/cash-movements", { kind: "PAID_IN", amount: 300, reason: "Coins from the safe" });
+  check("cashier puts $3.00 back in from the safe", r.status === 201 && r.data.kind === "PAID_IN", r);
+  drawerCash += 300 - 500;
+  r = await cashier.post("/api/v1/shifts/current/cash-movements", { kind: "PAID_OUT", amount: 0, reason: "Nothing" });
+  check("a zero cash movement is refused", r.status === 422, r);
+  r = await cashier.post("/api/v1/shifts/current/cash-movements", { kind: "PAID_OUT", amount: 100, reason: " " });
+  check("a cash movement needs a reason", r.status === 422, r);
+
+  r = await cashier.get("/api/v1/shifts/current/x-report");
+  check(
+    "cashier X report lists both movements and their totals",
+    r.status === 200 && r.data.cashMovements.items.length === 2 && r.data.cashMovements.paidOut === 500 && r.data.cashMovements.paidIn === 300,
+    r.data,
+  );
+  check("cashier X report hides expected cash and the cash breakdown", r.data && !("expectedCash" in r.data) && !("paymentsByMethod" in r.data), r.data);
+  r = await admin.get("/api/v1/shifts/current/x-report");
+  check("manager X report counts the movements into expected cash", r.status === 200 && r.data.expectedCash === 20000 + drawerCash, [r.data?.expectedCash, 20000 + drawerCash]);
+  check("manager X report splits cash takings out from card", r.data?.paymentsByMethod?.CASH === cashSaleTotal + 300, r.data?.paymentsByMethod);
+  r = await admin.get(`/api/v1/shifts/${mainShift.id}/z-report`);
+  check("Z report is refused while the shift is still open", r.status === 409, r);
+  r = await cashier.get(`/api/v1/shifts/${mainShift.id}/z-report`);
+  check("cashiers cannot read the Z report", r.status === 403, r);
+
   // ---------------------------------------------------------------------------------------------
   section("Regular on account: credit limit and paying down the tab");
   r = await admin.post("/api/v1/customers", { name: "Riverside Office", phone: "+1 555 0142", creditLimit: 2000 });
@@ -433,6 +459,18 @@ async function main() {
   r = await cashier.post("/api/v1/shifts/close", { actualCash: 20000 + drawerCash });
   check("Main shift closes with expected cash equal to counted cash", r.status === 200 && r.data.expectedCash === 20000 + drawerCash, r.data);
   check("cash variance is exactly zero", r.data?.variance === 0, r.data);
+  check("close returns the Z report with the cash movements", r.data?.report?.cashMovements?.paidOut === 500 && r.data?.report?.cashMovements?.paidIn === 300, r.data?.report);
+  check("Z report expected cash matches the count", r.data?.report?.expectedCash === 20000 + drawerCash, r.data?.report);
+
+  r = await admin.get(`/api/v1/shifts/${mainShift.id}/z-report`);
+  check(
+    "Z report for the closed shift matches the close",
+    r.status === 200 && r.data.expectedCash === 20000 + drawerCash && r.data.actualCash === 20000 + drawerCash && r.data.variance === 0,
+    r.data,
+  );
+  check("Z report lists each cash movement with its reason", r.data?.cashMovements?.items?.map((m) => m.reason).join("|") === "Milk delivery|Coins from the safe", r.data?.cashMovements);
+  r = await cashier.post("/api/v1/shifts/current/cash-movements", { kind: "PAID_OUT", amount: 100, reason: "After close" });
+  check("no cash can be moved once the shift is closed", r.status === 409, r);
 
   console.log(`\n${passed} passed, ${failed} failed`);
   if (failed) {

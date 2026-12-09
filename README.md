@@ -70,7 +70,10 @@ Admins set these under **Staff & settings**:
 - **Refunds** need a manager or admin, an open shift and a reason of at least 3 characters. Quantities cannot exceed what is still unrefunded. Money is rounded on the cumulative total, so refunding every unit returns exactly the amount paid. A refund to `CREDIT` reduces the customer's balance.
 - **Voids** need a manager or admin, a reason, and the sale's own open shift. A sale can only be voided before anything is refunded. Remaining stock is returned to the shelf and any credit is reversed.
 - **Reports** (`lib/reporting.ts`, shared by the dashboard and reports): revenue is net of tax and after refunds; takings = revenue + tax after refunds; gross profit = revenue minus the cost price recorded when each sale was made. Payment methods are shown before refunds.
-- **Cash-up:** expected cash = opening float + cash sales − cash refunds + cash received on customer accounts during the shift. Variance = counted − expected.
+- **Cash-up:** expected cash = opening float + cash sales − cash refunds + cash received on customer accounts + paid in − paid out during the shift. Variance = counted − expected.
+- **Cash in and out** (paid in / paid out) needs an open shift and a reason of at least 2 characters. Each movement is recorded with the cashier who made it.
+- **X report** is the open shift so far. Managers and admins see expected cash and the cash breakdown. Cashiers see sales counts and totals and their cash movements, but not expected cash, so the blind count at close stays blind.
+- **Z report** is the closed shift's final figures, with expected cash, counted cash and variance. Managers and admins read it from *Shift cash-up history*. Once a shift is closed nothing can be added to it, so the Z report does not change afterwards.
 - **Customer accounts:** a customer with a credit limit of 0 cannot buy on account. A payment on account cannot exceed the balance owed and needs an open shift.
 - **Time zones** must be valid IANA names (for example `Africa/Lagos`); reports group days in the business time zone.
 
@@ -83,13 +86,14 @@ Admins set these under **Staff & settings**:
 - **Branches** are created under *Staff & business*. Each staff member sells from their own branch, and reports can show all branches or one.
 - **Customers and suppliers are archived, not deleted.** Their sales and payments stay. A customer who still owes money cannot be archived until the balance is paid, and archived customers cannot take new sales.
 - **Credit sales** need a customer whose remaining limit covers the credit part. The check is repeated on the server.
+- **Cash in/out and the X report need a connection.** The till disables them while offline. Closing a shift also still needs the server.
 
 ## Testing
 
 Two suites run against a running app. Both create real sales, customers, staff and shifts, so run them only against a freshly seeded database, never a live till.
 
 - `scripts/api-test.mjs` (89 checks) covers login and refresh rotation, role permissions, the shift guard, sales and split tender, idempotent resend, offline sync, refunds, voids, stock, customer accounts, reports and staff management.
-- `scripts/scenario-test.mjs` (72 checks) plays out small-business days: a café taking cash, card and split payments; a regular on account with a credit limit; archiving a customer who has paid off their tab; a shop that stops selling below zero stock; a second branch with its own staff and receipt numbers; a till that goes offline and syncs numbered receipts; PIN switching while offline; PIN lockout; and a cash-up that must balance to the cent.
+- `scripts/scenario-test.mjs` (87 checks) plays out small-business days: a café taking cash, card and split payments, with cash paid out for a delivery and put back from the safe, then X and Z reads; a regular on account with a credit limit; archiving a customer who has paid off their tab; a shop that stops selling below zero stock; a second branch with its own staff and receipt numbers; a till that goes offline and syncs numbered receipts; PIN switching while offline; PIN lockout; and a cash-up that must balance to the cent.
 
 Both suites assume a fresh seed. The login and PIN throttles are stored in the database for 15 minutes, and the API suite triggers them on purpose, so reseed between the two suites:
 

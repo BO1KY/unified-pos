@@ -13,7 +13,7 @@ import {
 import { formatMoney, toCents } from "../../lib/money";
 import { computeTotals, applyPayments, type CartLine } from "./totals";
 import { PaymentModal, type PaymentLine } from "./PaymentModal";
-import { OpenShiftModal, CloseShiftModal } from "./ShiftModals";
+import { OpenShiftModal, CloseShiftModal, CashMovementModal, XReportModal } from "./ShiftModals";
 import { Modal } from "./Modal";
 import { Receipt, type ReceiptData } from "./Receipt";
 import { BRAND_FONTS, type BrandFontKey, type ReceiptFontKey } from "../../lib/fonts";
@@ -43,7 +43,7 @@ export function PosTerminal() {
   const [cartDiscount, setCartDiscount] = useState(0);
   const [held, setHeld] = useState<HeldCart[]>([]);
   const [query, setQuery] = useState("");
-  const [modal, setModal] = useState<null | "pay" | "shift" | "close" | "discount" | "switch" | "held">(null);
+  const [modal, setModal] = useState<null | "pay" | "shift" | "close" | "discount" | "switch" | "held" | "cash" | "xreport">(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const [receipt, setReceipt] = useState<ReceiptData | null>(null);
@@ -308,7 +308,25 @@ export function PosTerminal() {
           <button onClick={() => setModal("held")} className="rounded bg-white/15 px-3 py-1.5">Held ({held.length})</button>
           <button onClick={() => setModal("switch")} disabled={!online && !offlineSwitchReady} className="rounded bg-white/15 px-3 py-1.5 disabled:opacity-40">Switch cashier</button>
           {shift ? (
-            <button onClick={() => setModal("close")} className="rounded bg-white/15 px-3 py-1.5">Close shift</button>
+            <>
+              <button
+                onClick={() => setModal("cash")}
+                disabled={!online}
+                title={online ? undefined : "Needs a connection"}
+                className="rounded bg-white/15 px-3 py-1.5 disabled:opacity-40"
+              >
+                Cash in/out
+              </button>
+              <button
+                onClick={() => setModal("xreport")}
+                disabled={!online}
+                title={online ? undefined : "Needs a connection"}
+                className="rounded bg-white/15 px-3 py-1.5 disabled:opacity-40"
+              >
+                X report
+              </button>
+              <button onClick={() => setModal("close")} className="rounded bg-white/15 px-3 py-1.5">Close shift</button>
+            </>
           ) : (
             <button onClick={() => setModal("shift")} className="rounded bg-white px-3 py-1.5 font-semibold text-[var(--brand-dark)]">Open shift</button>
           )}
@@ -392,6 +410,16 @@ export function PosTerminal() {
       )}
       {modal === "close" && shift && (
         <CloseShiftModal currency={business?.currencySymbol ?? "$"} onClose={() => setModal(null)} onClosed={() => { setShift(null); setModal(null); }} />
+      )}
+      {modal === "cash" && shift && (
+        <CashMovementModal
+          currency={business?.currencySymbol ?? "$"}
+          onClose={() => setModal(null)}
+          onRecorded={() => { setModal(null); flash("ok", "Cash movement recorded"); }}
+        />
+      )}
+      {modal === "xreport" && shift && (
+        <XReportModal currency={business?.currencySymbol ?? "$"} onClose={() => setModal(null)} />
       )}
       {modal === "pay" && (
         <PaymentModal total={totals.total} currency={business?.currencySymbol ?? "$"} customers={customers} busy={busy} onClose={() => setModal(null)} onConfirm={completeSale} />
