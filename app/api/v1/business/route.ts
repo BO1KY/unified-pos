@@ -5,10 +5,12 @@ import { ApiError, ok, readJson, requireSession, route } from "../../../../lib/h
 import { businessUpdateSchema } from "../../../../lib/schemas";
 import { can } from "../../../../lib/rbac";
 
-// Public business profile (used by the website and receipts). Admins edit it.
+// Full business profile for signed-in staff (it includes the tax ID and branch details). Admins edit it.
+// Visitors and other websites use /api/v1/public/business, which carries only what a customer should see.
 export const GET = route(async () => {
+  const session = await requireSession();
   const business = await prisma.business.findFirst({
-    orderBy: { createdAt: "asc" },
+    where: { id: session.businessId },
     include: { branches: { select: { id: true, code: true, name: true, address: true, phone: true } } },
   });
   return ok(business);

@@ -548,6 +548,8 @@ async function main() {
   check("the public profile allows any site to read it (CORS)", publicRes.headers.get("access-control-allow-origin") === "*", [...publicRes.headers.keys()]);
   check("the public profile carries the brand colour and name", publicJson.data?.brandColor === "#7a3e9d" && typeof publicJson.data?.name === "string", publicJson);
   check("the public profile leaves out the tax ID and receipt settings", publicJson.data && !("taxId" in publicJson.data) && !("receiptFooter" in publicJson.data), publicJson.data && Object.keys(publicJson.data));
+  const anonBiz = await fetch(BASE + "/api/v1/business");
+  check("the full business profile (tax ID, branches) needs a sign-in", anonBiz.status === 401, anonBiz.status);
   const rootRes = await fetch(BASE + "/", { redirect: "manual" });
   check("the ERP root sends visitors to staff sign-in (no storefront inside the ERP)", rootRes.status >= 300 && rootRes.status < 400 && (rootRes.headers.get("location") ?? "").endsWith("/login"), rootRes.status);
   const embedRes = await fetch(BASE + "/embed.js");
