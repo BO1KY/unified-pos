@@ -1,5 +1,6 @@
 import { PrismaClient } from "@prisma/client";
 import bcrypt from "bcryptjs";
+import { makePinVerifier } from "../lib/pin";
 
 const prisma = new PrismaClient();
 
@@ -44,6 +45,7 @@ async function main() {
         email: adminEmail,
         passwordHash: await bcrypt.hash(adminPassword, 12),
         pinCodeHash: await bcrypt.hash("1234", 10),
+        pinVerifier: await makePinVerifier("1234"),
         role: "ADMIN",
       },
     }),
@@ -55,6 +57,7 @@ async function main() {
         email: cashierEmail,
         passwordHash: await bcrypt.hash(cashierPassword, 12),
         pinCodeHash: await bcrypt.hash("0000", 10),
+        pinVerifier: await makePinVerifier("0000"),
         role: "CASHIER",
       },
     }),

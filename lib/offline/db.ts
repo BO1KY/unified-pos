@@ -22,6 +22,9 @@ export type QueuedSale = {
     payments: { method: string; amount: number }[];
     cartDiscount: number;
     offlineCreatedAt: string;
+    // The cashier switched to offline, if any, and the receipt number taken from the till's block.
+    cashierId?: string | null;
+    offlineReceiptNumber?: string | null;
   };
   status: "pending" | "failed";
   lastError?: string;

@@ -1,9 +1,9 @@
-import { randomBytes } from "crypto";
 import { Prisma, PaymentLineMethod, MovementType, type PrismaClient } from "@prisma/client";
 import { prisma } from "./db";
 import type { Session } from "./auth";
 import { ApiError } from "./http";
 import { allocate } from "./money";
+import { acceptOfflineReceiptNumber, nextReceiptNumber } from "./receipts";
 
 type Tx = Parameters<Parameters<PrismaClient["$transaction"]>[0]>[0];
 
@@ -25,24 +25,55 @@ export type CreateSaleInput = {
   payments: PaymentInput[];
   cartDiscount?: number;
   offlineCreatedAt?: Date | null;
+  // Offline sales only (see createSale).
+  cashierId?: string | null;
+  offlineReceiptNumber?: string | null;
 };
-
-function receiptNumber(branchCode: string) {
-  const d = new Date();
-  const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}`;
-  const rand = randomBytes(3).toString("hex").toUpperCase();
-  return `${branchCode}-${stamp}-${rand}`;
-}
 
 export async function currentOpenShift(branchId: string) {
   return prisma.posShift.findFirst({ where: { branchId, status: "OPEN" } });
 }
 
 // Moves stock out (negative change) or in (positive change), always with a ledger row.
+// `strict` refuses a sale that would take stock below zero. The check is a conditional UPDATE,
+// so two tills cannot both sell the last unit.
 async function moveStock(
   tx: Tx,
-  args: { productId: string; branchId: string; userId: string; change: number; type: MovementType; referenceId?: string; notes?: string },
+  args: {
+    productId: string;
+    branchId: string;
+    userId: string;
+    change: number;
+    type: MovementType;
+    referenceId?: string;
+    notes?: string;
+    label?: string;
+    strict?: boolean;
+  },
 ) {
+  const key = { productId_branchId: { productId: args.productId, branchId: args.branchId } };
+  if (args.strict && args.change < 0) {
+    const done = await tx.productStock.updateMany({
+      where: { productId: args.productId, branchId: args.branchId, quantity: { gte: -args.change } },
+      data: { quantity: { decrement: -args.change } },
+    });
+    if (done.count !== 1) {
+      const current = await tx.productStock.findUnique({ where: key });
+      throw new ApiError(422, `Not enough stock to sell ${args.label ?? "this item"}`, { onHand: current?.quantity ?? 0 });
+    }
+    await tx.stockLedger.create({
+      data: {
+        productId: args.productId,
+        branchId: args.branchId,
+        userId: args.userId,
+        movementType: args.type,
+        quantityChange: args.change,
+        referenceId: args.referenceId,
+        notes: args.notes,
+      },
+    });
+    return;
+  }
   await tx.stockLedger.create({
     data: {
       productId: args.productId,
@@ -55,7 +86,7 @@ async function moveStock(
     },
   });
   await tx.productStock.upsert({
-    where: { productId_branchId: { productId: args.productId, branchId: args.branchId } },
+    where: key,
     create: { productId: args.productId, branchId: args.branchId, quantity: args.change },
     update: { quantity: { increment: args.change } },
   });
@@ -76,6 +107,40 @@ export async function createSale(session: Session, input: CreateSaleInput) {
       where: { id: input.shiftId, branchId: session.branchId, status: "OPEN" },
     });
     if (!shift) throw new ApiError(409, "Shift is not open for this branch");
+  }
+
+  const [business, branch] = await Promise.all([
+    prisma.business.findUniqueOrThrow({ where: { id: session.businessId }, select: { allowNegativeStock: true } }),
+    prisma.branch.findUniqueOrThrow({ where: { id: session.branchId } }),
+  ]);
+  // Online sales are refused if they would take stock below zero, when the business chooses that.
+  // Offline sales are always kept: the goods have already changed hands, so the ledger records them.
+  const strictStock = !isOffline && !business.allowNegativeStock;
+
+  // An offline sale can be attributed to a cashier switched to on the till with their PIN.
+  // The cashier must be active, on this branch, and have a PIN verifier. Online sales always use the session.
+  let cashierId = session.sub;
+  if (isOffline && input.cashierId && input.cashierId !== session.sub) {
+    const cashier = await prisma.user.findFirst({
+      where: {
+        id: input.cashierId,
+        businessId: session.businessId,
+        branchId: session.branchId,
+        isActive: true,
+        pinVerifier: { not: null },
+      },
+      select: { id: true },
+    });
+    if (!cashier) throw new ApiError(422, "Cashier was not recognised for this branch");
+    cashierId = cashier.id;
+  }
+
+  if (input.customerId) {
+    const customer = await prisma.customer.findFirst({
+      where: { id: input.customerId, businessId: session.businessId, isArchived: false },
+      select: { id: true },
+    });
+    if (!customer) throw new ApiError(422, "Customer not found or archived");
   }
 
   const productIds = [...new Set(input.items.map((i) => i.productId))];
@@ -129,13 +194,13 @@ export async function createSale(session: Session, input: CreateSaleInput) {
   const distinctMethods = new Set(input.payments.map((p) => p.method));
   const paymentMethod = distinctMethods.size > 1 ? "SPLIT" : input.payments[0].method;
 
-  const branch = await prisma.branch.findUniqueOrThrow({ where: { id: session.branchId } });
-
   try {
     const sale = await prisma.$transaction(async (tx) => {
       if (creditOnSale > 0) {
-        const customer = await tx.customer.findFirst({ where: { id: input.customerId!, businessId: session.businessId } });
-        if (!customer) throw new ApiError(422, "Customer not found");
+        const customer = await tx.customer.findFirst({
+          where: { id: input.customerId!, businessId: session.businessId, isArchived: false },
+        });
+        if (!customer) throw new ApiError(422, "Customer not found or archived");
         if (customer.creditLimit === 0) throw new ApiError(422, "This customer does not have a credit account");
         if (customer.creditBalance + creditOnSale > customer.creditLimit) {
           throw new ApiError(422, "Credit limit exceeded for this customer", {
@@ -145,13 +210,19 @@ export async function createSale(session: Session, input: CreateSaleInput) {
         await tx.customer.update({ where: { id: customer.id }, data: { creditBalance: { increment: creditOnSale } } });
       }
 
+      // Offline sales keep the number the till printed, when it is valid. Online sales take the next number.
+      const receiptNumber =
+        (isOffline && input.offlineReceiptNumber
+          ? await acceptOfflineReceiptNumber(tx, branch, input.offlineReceiptNumber)
+          : null) ?? (await nextReceiptNumber(tx, branch));
+
       const created = await tx.sale.create({
         data: {
-          receiptNumber: receiptNumber(branch.code),
+          receiptNumber,
           clientSaleUuid: input.clientSaleUuid,
           branchId: session.branchId,
           shiftId: input.shiftId ?? null,
-          cashierId: session.sub,
+          cashierId,
           customerId: input.customerId ?? null,
           subtotal,
           taxTotal,
@@ -184,10 +255,13 @@ export async function createSale(session: Session, input: CreateSaleInput) {
         await moveStock(tx, {
           productId: l.product.id,
           branchId: session.branchId,
-          userId: session.sub,
+          userId: cashierId,
           change: -l.quantity,
           type: MovementType.SALE,
           referenceId: created.id,
+          label: l.product.name,
+          strict: strictStock,
+          notes: isOffline ? "Recorded from an offline sale" : undefined,
         });
       }
       return created;

@@ -15,7 +15,7 @@ export const PATCH = route<Ctx>(async (req, { params }) => {
   return ok(
     await prisma.supplier.update({
       where: { id },
-      data: { name: body.name, contact: body.contact, email: body.email, taxId: body.taxId },
+      data: { name: body.name, contact: body.contact, email: body.email, taxId: body.taxId, isArchived: body.isArchived },
     }),
   );
 });

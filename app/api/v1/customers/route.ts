@@ -3,12 +3,19 @@ import { ApiError, ok, readJson, requireSession, route } from "../../../../lib/h
 import { partySchema } from "../../../../lib/schemas";
 import { can } from "../../../../lib/rbac";
 
+// Active customers by default. ?includeArchived=1 adds archived ones (for the back office).
 export const GET = route(async (req) => {
   const session = await requireSession();
-  const q = new URL(req.url).searchParams.get("q")?.trim();
+  const params = new URL(req.url).searchParams;
+  const q = params.get("q")?.trim();
+  const includeArchived = params.get("includeArchived") === "1";
   return ok(
     await prisma.customer.findMany({
-      where: { businessId: session.businessId, ...(q ? { name: { contains: q, mode: "insensitive" } } : {}) },
+      where: {
+        businessId: session.businessId,
+        ...(includeArchived ? {} : { isArchived: false }),
+        ...(q ? { name: { contains: q, mode: "insensitive" } } : {}),
+      },
       orderBy: { name: "asc" },
       take: 200,
     }),

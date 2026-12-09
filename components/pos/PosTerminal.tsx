@@ -6,6 +6,10 @@ import { api, ApiClientError, NetworkError } from "../../lib/api-client";
 import { getDb, type CachedProduct } from "../../lib/offline/db";
 import { flushQueue } from "../../lib/offline/sync";
 import { useConnection } from "../../lib/offline/use-connection";
+import {
+  refreshReceiptBlock, refreshPinRoster, cachedPinRoster, takeOfflineReceiptNumber, findCashierByPin,
+  getOfflineCashier, setOfflineCashier, type OfflineCashier,
+} from "../../lib/offline/till";
 import { formatMoney, toCents } from "../../lib/money";
 import { computeTotals, applyPayments, type CartLine } from "./totals";
 import { PaymentModal, type PaymentLine } from "./PaymentModal";
@@ -45,6 +49,9 @@ export function PosTerminal() {
   const [receipt, setReceipt] = useState<ReceiptData | null>(null);
   const [discountInput, setDiscountInput] = useState("");
   const [pin, setPin] = useState("");
+  // Cashier switched to while offline (by PIN, on this till). Null while online.
+  const [offlineCashier, setOfflineCashierState] = useState<OfflineCashier | null>(null);
+  const [offlineSwitchReady, setOfflineSwitchReady] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
 
   const flash = useCallback((kind: "ok" | "err", text: string) => {
@@ -72,6 +79,13 @@ export function PosTerminal() {
       setShift(sh);
       setMe(who);
       setBusiness(biz);
+      // Top up the offline receipt block and the PIN roster while online.
+      await refreshReceiptBlock().catch(() => null);
+      const roster = await refreshPinRoster().catch(() => null);
+      setOfflineSwitchReady(Boolean(roster?.enabled && roster.cashiers.length > 0));
+      // Back online, sales are recorded under the signed-in cashier until someone switches with a PIN.
+      await setOfflineCashier(null);
+      setOfflineCashierState(null);
       // Every role needs the customer list: cashiers take credit sales too.
       const freshCustomers = await api<Customer[]>("/api/v1/customers").catch(() => null);
       if (freshCustomers) {
@@ -87,6 +101,9 @@ export function PosTerminal() {
       setShift(((await db.meta.get("shift"))?.value as Shift | null) ?? null);
       setMe(((await db.meta.get("me"))?.value as Me | null) ?? null);
       setBusiness(((await db.meta.get("business"))?.value as Business | null) ?? null);
+      const cachedRoster = await cachedPinRoster();
+      setOfflineSwitchReady(Boolean(cachedRoster?.enabled && cachedRoster.cashiers.length > 0));
+      setOfflineCashierState(await getOfflineCashier());
     }
   }, [db]);
 
@@ -212,15 +229,29 @@ export function PosTerminal() {
     } catch (err) {
       if (err instanceof NetworkError) {
         // Offline: queue locally with a provisional receipt number. The server assigns the final one on sync.
-        const localReceiptNumber = `OFF-${Date.now().toString(36).toUpperCase()}`;
+        // The receipt number comes from this till's reserved block, so it matches what the server keeps.
+        // Only when the block is used up does the till fall back to a provisional OFF- number.
+        const taken = await takeOfflineReceiptNumber();
+        const localReceiptNumber = taken ?? `OFF-${Date.now().toString(36).toUpperCase()}`;
+        const offlineAt = new Date().toISOString();
         await db.queue.put({
           clientSaleUuid,
-          offlineCreatedAt: new Date().toISOString(),
-          payload: { ...body, offlineCreatedAt: new Date().toISOString() },
+          offlineCreatedAt: offlineAt,
+          payload: {
+            ...body,
+            offlineCreatedAt: offlineAt,
+            cashierId: offlineCashier?.id ?? null,
+            offlineReceiptNumber: taken,
+          },
           status: "pending",
           localReceiptNumber,
         });
-        setReceipt({ ...baseReceipt, receiptNumber: localReceiptNumber, offline: true });
+        setReceipt({
+          ...baseReceipt,
+          receiptNumber: localReceiptNumber,
+          cashierName: offlineCashier?.name ?? me?.name,
+          offline: true,
+        });
         if (business.receiptAutoPrint) window.setTimeout(() => window.print(), 300);
         recheck();
       } else {
@@ -236,6 +267,17 @@ export function PosTerminal() {
   }
 
   async function switchCashier() {
+    if (!online) {
+      // Offline: check the PIN against the verifiers cached on this till. Nothing is sent to the server.
+      const match = await findCashierByPin(pin).catch(() => null);
+      setPin("");
+      if (!match) return flash("err", "PIN not recognised offline");
+      await setOfflineCashier(match);
+      setOfflineCashierState(match);
+      setModal(null);
+      flash("ok", `Now serving ${match.name} (offline)`);
+      return;
+    }
     try {
       await api("/api/v1/auth/pin-switch", { body: { pin } });
       setPin("");
@@ -262,9 +304,9 @@ export function PosTerminal() {
           {failed > 0 && <span className="rounded-full bg-red-600 px-3 py-1 text-xs font-semibold">Refused: {failed}</span>}
         </div>
         <div className="flex items-center gap-2 text-sm">
-          <span className="hidden sm:inline">{me?.name}</span>
+          <span className="hidden sm:inline">{offlineCashier ? `${offlineCashier.name} (offline)` : me?.name}</span>
           <button onClick={() => setModal("held")} className="rounded bg-white/15 px-3 py-1.5">Held ({held.length})</button>
-          <button onClick={() => setModal("switch")} disabled={!online} className="rounded bg-white/15 px-3 py-1.5 disabled:opacity-40">Switch cashier</button>
+          <button onClick={() => setModal("switch")} disabled={!online && !offlineSwitchReady} className="rounded bg-white/15 px-3 py-1.5 disabled:opacity-40">Switch cashier</button>
           {shift ? (
             <button onClick={() => setModal("close")} className="rounded bg-white/15 px-3 py-1.5">Close shift</button>
           ) : (
@@ -377,6 +419,7 @@ export function PosTerminal() {
       )}
       {modal === "switch" && (
         <Modal title="Cashier PIN" onClose={() => { setPin(""); setModal(null); }}>
+          {!online && <p className="mb-2 text-center text-xs text-slate-500">Offline: the PIN is checked on this till.</p>}
           <div className="mb-3 text-center text-3xl tracking-[0.5em]">{"•".repeat(pin.length)}</div>
           <div className="grid grid-cols-3 gap-2">
             {["1", "2", "3", "4", "5", "6", "7", "8", "9", "C", "0", "⌫"].map((k) => (

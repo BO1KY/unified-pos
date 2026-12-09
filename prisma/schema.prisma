@@ -67,6 +67,10 @@ model Business {
   receiptFont       String   @default("mono") @map("receipt_font")
   receiptPaperWidth Int      @default(80) @map("receipt_paper_width")
   receiptAutoPrint  Boolean  @default(false) @map("receipt_auto_print")
+  // When false, a sale that would take stock below zero is refused (online sales only).
+  allowNegativeStock    Boolean @default(true) @map("allow_negative_stock")
+  // When true, tills cache PIN verifiers so a cashier can be switched while offline.
+  allowOfflinePinSwitch Boolean @default(false) @map("allow_offline_pin_switch")
   about          String?
   phone          String?
   email          String?
@@ -91,6 +95,8 @@ model Branch {
   name       String
   address    String?
   phone      String?
+  // Last receipt number issued by this branch. Receipts are numbered from it, in order.
+  receiptSeq Int      @default(0) @map("receipt_seq")
   createdAt  DateTime @default(now()) @map("created_at")
 
   business  Business       @relation(fields: [businessId], references: [id])
@@ -100,6 +106,7 @@ model Branch {
   ledger    StockLedger[]
   stock     ProductStock[]
   refunds   Refund[]
+  receiptBlocks ReceiptBlock[]
 
   @@index([businessId])
   @@map("branches")
@@ -113,6 +120,8 @@ model User {
   email        String   @unique
   passwordHash String   @map("password_hash")
   pinCodeHash  String?  @map("pin_code_hash")
+  // Slow PBKDF2 verifier of the PIN, sent to tills that allow offline switching.
+  pinVerifier  String?  @map("pin_verifier")
   role         Role     @default(CASHIER)
   isActive     Boolean  @default(true) @map("is_active")
   createdAt    DateTime @default(now()) @map("created_at")
@@ -236,6 +245,8 @@ model Customer {
   taxId         String?  @map("tax_id")
   creditLimit   Int      @default(0) @map("credit_limit")   // cents, 0 = no credit
   creditBalance Int      @default(0) @map("credit_balance") // cents owed
+  // Archived customers keep their history but cannot be chosen for new sales.
+  isArchived    Boolean  @default(false) @map("is_archived")
   createdAt     DateTime @default(now()) @map("created_at")
 
   business Business @relation(fields: [businessId], references: [id])
@@ -252,11 +263,37 @@ model Supplier {
   contact    String?
   email      String?
   taxId      String?  @map("tax_id")
+  isArchived Boolean  @default(false) @map("is_archived")
   createdAt  DateTime @default(now()) @map("created_at")
 
   business Business @relation(fields: [businessId], references: [id])
 
   @@map("suppliers")
+}
+
+// A block of receipt numbers handed to a till so it can number sales while offline.
+// Numbers in a block are unique to this branch; unused numbers are left as gaps.
+model ReceiptBlock {
+  id        String   @id @default(cuid())
+  branchId  String   @map("branch_id")
+  fromSeq   Int      @map("from_seq")
+  toSeq     Int      @map("to_seq")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  branch Branch @relation(fields: [branchId], references: [id])
+
+  @@index([branchId, fromSeq])
+  @@map("receipt_blocks")
+}
+
+// Failed sign-in and PIN attempts within the current window. Shared by every app instance.
+model LoginAttempt {
+  key         String   @id
+  failures    Int      @default(0)
+  windowStart DateTime @map("window_start")
+
+  @@index([windowStart])
+  @@map("login_attempts")
 }
 
 model Inquiry {

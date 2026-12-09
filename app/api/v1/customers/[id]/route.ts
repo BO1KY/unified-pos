@@ -30,6 +30,12 @@ export const PATCH = route<Ctx>(async (req, { params }) => {
   if (body.creditLimit !== undefined && body.creditLimit < existing.creditBalance) {
     throw new ApiError(422, "Credit limit cannot be lower than the balance currently owed");
   }
+  // A customer who still owes money stays active until the balance is paid, so the debt stays visible.
+  if (body.isArchived === true && existing.creditBalance > 0) {
+    throw new ApiError(422, "This customer still owes a balance. Record their payment before archiving.", {
+      owed: existing.creditBalance,
+    });
+  }
   return ok(
     await prisma.customer.update({
       where: { id },
@@ -39,6 +45,7 @@ export const PATCH = route<Ctx>(async (req, { params }) => {
         email: body.email,
         taxId: body.taxId,
         creditLimit: body.creditLimit,
+        isArchived: body.isArchived,
       },
     }),
   );

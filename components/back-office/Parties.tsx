@@ -7,9 +7,9 @@ import { Modal } from "../pos/Modal";
 
 type Customer = {
   id: string; name: string; phone: string | null; email: string | null; taxId: string | null;
-  creditLimit: number; creditBalance: number;
+  creditLimit: number; creditBalance: number; isArchived: boolean;
 };
-type Supplier = { id: string; name: string; contact: string | null; email: string | null; taxId: string | null };
+type Supplier = { id: string; name: string; contact: string | null; email: string | null; taxId: string | null; isArchived: boolean };
 type Statement = Customer & {
   sales: { id: string; receiptNumber: string; createdAt: string; grandTotal: number; status: string }[];
   payments: { id: string; amount: number; method: string; notes: string | null; createdAt: string }[];
@@ -32,14 +32,33 @@ export function Parties() {
   const [editingCustomer, setEditingCustomer] = useState<Customer | null>(null);
   const [statementFor, setStatementFor] = useState<string | null>(null);
   const [editingSupplier, setEditingSupplier] = useState<Supplier | null>(null);
+  const [showArchivedCustomers, setShowArchivedCustomers] = useState(false);
+  const [showArchivedSuppliers, setShowArchivedSuppliers] = useState(false);
   const { error, message, run } = useAction();
 
-  async function loadCustomers(q: string) {
-    const qs = q.trim() ? `?q=${encodeURIComponent(q.trim())}` : "";
+  async function loadCustomers(q: string, archived = showArchivedCustomers) {
+    const params = new URLSearchParams();
+    if (q.trim()) params.set("q", q.trim());
+    if (archived) params.set("includeArchived", "1");
+    const qs = params.toString() ? `?${params.toString()}` : "";
     setCustomers(await api<Customer[]>(`/api/v1/customers${qs}`));
   }
-  async function loadSuppliers() {
-    setSuppliers(await api<Supplier[]>("/api/v1/suppliers"));
+  async function loadSuppliers(archived = showArchivedSuppliers) {
+    setSuppliers(await api<Supplier[]>(`/api/v1/suppliers${archived ? "?includeArchived=1" : ""}`));
+  }
+
+  // Archive keeps sales and payment history. Restore brings the party back into the pickers.
+  async function setCustomerArchived(c: Customer, archived: boolean) {
+    await run(async () => {
+      await api(`/api/v1/customers/${c.id}`, { method: "PATCH", body: { isArchived: archived } });
+      await loadCustomers(query);
+    }, archived ? "Customer archived. Their sales and payments are kept." : "Customer restored");
+  }
+  async function setSupplierArchived(s: Supplier, archived: boolean) {
+    await run(async () => {
+      await api(`/api/v1/suppliers/${s.id}`, { method: "PATCH", body: { isArchived: archived } });
+      await loadSuppliers();
+    }, archived ? "Supplier archived" : "Supplier restored");
   }
   async function loadInquiries() {
     setInquiries(await api<Inquiry[]>("/api/v1/inquiries"));
@@ -107,16 +126,32 @@ export function Parties() {
             <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search by name" className={input} aria-label="Search customers" />
             <button className={btnGhost}>Search</button>
           </form>
+          <label className="mb-3 flex items-center gap-2 text-xs text-slate-600">
+            <input
+              type="checkbox"
+              checked={showArchivedCustomers}
+              onChange={(e) => {
+                setShowArchivedCustomers(e.target.checked);
+                run(() => loadCustomers(query, e.target.checked));
+              }}
+            />
+            Show archived customers
+          </label>
           <Table
             head={["Name", "Phone", "Credit limit", "Owed", ""]}
             rows={customers.map((c) => [
-              c.name,
+              c.isArchived ? `${c.name} (archived)` : c.name,
               c.phone ?? "—",
               money(c.creditLimit),
               money(c.creditBalance),
-              <span key="actions" className="flex gap-2">
+              <span key="actions" className="flex flex-wrap gap-2">
                 <button onClick={() => setStatementFor(c.id)} className={btnGhost}>Statement</button>
                 <button onClick={() => setEditingCustomer(c)} className={btnGhost}>Edit</button>
+                {c.isArchived ? (
+                  <button onClick={() => setCustomerArchived(c, false)} className={btnGhost}>Restore</button>
+                ) : (
+                  <button onClick={() => setCustomerArchived(c, true)} className={btnGhost}>Archive</button>
+                )}
               </span>,
             ])}
           />
@@ -130,13 +165,31 @@ export function Parties() {
         </Card>
 
         <Card title="Suppliers">
+          <label className="mb-3 flex items-center gap-2 text-xs text-slate-600">
+            <input
+              type="checkbox"
+              checked={showArchivedSuppliers}
+              onChange={(e) => {
+                setShowArchivedSuppliers(e.target.checked);
+                run(() => loadSuppliers(e.target.checked));
+              }}
+            />
+            Show archived suppliers
+          </label>
           <Table
             head={["Name", "Contact", "Email", ""]}
             rows={suppliers.map((s) => [
-              s.name,
+              s.isArchived ? `${s.name} (archived)` : s.name,
               s.contact ?? "—",
               s.email ?? "—",
-              <button key="edit" onClick={() => setEditingSupplier(s)} className={btnGhost}>Edit</button>,
+              <span key="actions" className="flex flex-wrap gap-2">
+                <button onClick={() => setEditingSupplier(s)} className={btnGhost}>Edit</button>
+                {s.isArchived ? (
+                  <button onClick={() => setSupplierArchived(s, false)} className={btnGhost}>Restore</button>
+                ) : (
+                  <button onClick={() => setSupplierArchived(s, true)} className={btnGhost}>Archive</button>
+                )}
+              </span>,
             ])}
           />
           <form onSubmit={addSupplier} className="mt-4 grid gap-2 sm:grid-cols-2">

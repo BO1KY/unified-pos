@@ -76,24 +76,32 @@ Admins set these under **Staff & settings**:
 
 ## Known limits (read before going live)
 
-- **Offline PIN switching is not supported.** Cashier switch needs the server.
-- **Offline receipts** show a provisional `OFF-…` number. The server assigns the permanent receipt number on sync.
-- **Negative stock** is allowed on sales so trading never stops; adjustments cannot push stock below zero. Use the low-stock alerts to catch this.
-- **Login throttling is per instance.** The limit (10 failures per 15 minutes) lives in memory, so it is not shared between multiple app replicas.
-- **Multi-branch:** the schema is multi-branch ready, but there is no screen to create branches yet (the seed creates one), and the UI works on the signed-in user's branch.
-- **Customers and suppliers cannot be deleted**, so their sales and payment history stays intact. They can be edited.
-- **Credit sales** require a customer whose remaining limit covers the credit portion. The check is repeated on the server.
+- **Offline PIN switching is off by default.** Turn it on under *Stock and tills*. Tills then keep a slow PBKDF2 check of each cashier's PIN, so a till that holds them can try PIN guesses offline. Use 6-digit PINs with it on. A till can only switch offline after it has been online once, and PINs set before the option was turned on must be entered again.
+- **Offline receipt numbers** come from a block of 25 numbers the till reserves while online (for example `MAIN-000123`). The server keeps the printed number when it is valid. When a block runs out offline, the till prints a provisional `OFF-…` number and the server assigns the real one on sync. Unused numbers in a block show as gaps.
+- **Stock below zero** is controlled by *Keep selling when stock on hand runs out* (on by default, so trading never stops). When it is off, online sales that would go below zero are refused. Offline sales are always kept, so stock can go negative after sync and the ledger notes them. Stock adjustments still cannot push stock below zero.
+- **Throttling** (10 failures per 15 minutes, per sign-in email or per till PIN, and client address) is stored in the database, so every app instance shares the same limit and a restart does not clear it.
+- **Branches** are created under *Staff & business*. Each staff member sells from their own branch, and reports can show all branches or one.
+- **Customers and suppliers are archived, not deleted.** Their sales and payments stay. A customer who still owes money cannot be archived until the balance is paid, and archived customers cannot take new sales.
+- **Credit sales** need a customer whose remaining limit covers the credit part. The check is repeated on the server.
 
 ## Testing
 
-`scripts/api-test.mjs` runs an end-to-end check of the API against a running app: login and refresh rotation, role permissions, shift guard, sales and split tender, idempotent resend, offline sync, refunds, voids, stock, customer accounts, reports and staff management.
+Two suites run against a running app. Both create real sales, customers, staff and shifts, so run them only against a freshly seeded database, never a live till.
 
-It creates real sales, refunds, customers and staff, so run it only against a freshly seeded database, never a live till:
+- `scripts/api-test.mjs` (89 checks) covers login and refresh rotation, role permissions, the shift guard, sales and split tender, idempotent resend, offline sync, refunds, voids, stock, customer accounts, reports and staff management.
+- `scripts/scenario-test.mjs` (72 checks) plays out small-business days: a café taking cash, card and split payments; a regular on account with a credit limit; archiving a customer who has paid off their tab; a shop that stops selling below zero stock; a second branch with its own staff and receipt numbers; a till that goes offline and syncs numbered receipts; PIN switching while offline; PIN lockout; and a cash-up that must balance to the cent.
+
+Both suites assume a fresh seed. The login and PIN throttles are stored in the database for 15 minutes, and the API suite triggers them on purpose, so reseed between the two suites:
 
 ```powershell
+npx prisma migrate reset --force
 $env:BASE = "http://localhost:3000"
 node scripts/api-test.mjs
+npx prisma migrate reset --force
+node scripts/scenario-test.mjs
 ```
+
+`migrate reset --force` drops the database, reapplies the migrations and runs the seed. Both scripts exit with code 1 if any check fails.
 
 ## Backups
 

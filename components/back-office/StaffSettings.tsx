@@ -9,12 +9,13 @@ import { Receipt, type ReceiptData } from "../pos/Receipt";
 
 type Role = "ADMIN" | "MANAGER" | "CASHIER";
 type User = { id: string; name: string; email: string; role: Role; isActive: boolean; branchId: string; hasPin: boolean };
-type Branch = { id: string; name: string; code: string };
+type Branch = { id: string; name: string; code: string; address: string | null; phone: string | null };
 type Business = {
   id: string; name: string; taxId: string | null; currencySymbol: string; receiptHeader: string | null;
   receiptFooter: string | null; tagline: string | null; about: string | null; phone: string | null; email: string | null;
   address: string | null; timezone: string; logoUrl: string | null; defaultTaxRate: string | number; branches: Branch[];
   brandFont: BrandFontKey; receiptFont: ReceiptFontKey; receiptPaperWidth: number; receiptAutoPrint: boolean;
+  allowNegativeStock: boolean; allowOfflinePinSwitch: boolean;
 };
 
 const MAX_LOGO_BYTES = 300 * 1024;
@@ -38,6 +39,8 @@ export function StaffSettings({ role }: { role: Role }) {
   const [currency, setCurrency] = useState("$");
   const [header, setHeader] = useState("");
   const [footer, setFooter] = useState("");
+  const [allowNegative, setAllowNegative] = useState(true);
+  const [offlinePin, setOfflinePin] = useState(false);
   const { error, message, run } = useAction();
   const isAdmin = role === "ADMIN";
 
@@ -52,7 +55,28 @@ export function StaffSettings({ role }: { role: Role }) {
     setCurrency(b.currencySymbol);
     setHeader(b.receiptHeader ?? "");
     setFooter(b.receiptFooter ?? "");
+    setAllowNegative(b.allowNegativeStock);
+    setOfflinePin(b.allowOfflinePinSwitch);
     if (isAdmin) setUsers(await api<User[]>("/api/v1/users"));
+  }
+
+  async function createBranch(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const f = new FormData(form);
+    const done = await run(async () => {
+      await api("/api/v1/branches", {
+        body: {
+          code: String(f.get("code") ?? "").trim(),
+          name: String(f.get("name") ?? "").trim(),
+          address: str(f.get("address")),
+          phone: str(f.get("phone")),
+        },
+      });
+      await load();
+      return true;
+    }, "Branch added");
+    if (done) form.reset();
   }
 
   useEffect(() => {
@@ -119,6 +143,8 @@ export function StaffSettings({ role }: { role: Role }) {
           about: str(f.get("about")),
           receiptHeader: str(header),
           receiptFooter: str(footer),
+          allowNegativeStock: allowNegative,
+          allowOfflinePinSwitch: offlinePin,
         },
       });
       await load();
@@ -190,6 +216,32 @@ export function StaffSettings({ role }: { role: Role }) {
               </select>
               <input name="pin" inputMode="numeric" placeholder="Till PIN (4-6 digits, optional)" className={input} aria-label="PIN" />
               <button className={btn}>Create account</button>
+            </form>
+          </Card>
+        </div>
+      )}
+
+      {isAdmin && biz && (
+        <div className="grid gap-6 xl:grid-cols-3">
+          <div className="xl:col-span-2">
+            <Card title="Branches">
+              <Table
+                head={["Name", "Code", "Address", "Phone"]}
+                rows={biz.branches.map((b) => [b.name, b.code, b.address ?? "—", b.phone ?? "—"])}
+              />
+              <p className="mt-3 text-xs text-slate-500">
+                Each staff member sells from their own branch. Admins and managers can see every branch or one branch on the Reports tab.
+              </p>
+            </Card>
+          </div>
+          <Card title="Add branch">
+            <form onSubmit={createBranch} className="grid gap-3 text-sm">
+              <input name="name" required placeholder="Branch name, e.g. Harbour Street" className={input} aria-label="Branch name" />
+              <input name="code" required placeholder="Short code, e.g. HARBOUR" maxLength={12} className={input} aria-label="Branch code" />
+              <input name="address" placeholder="Address (optional)" className={input} aria-label="Branch address" />
+              <input name="phone" placeholder="Phone (optional)" className={input} aria-label="Branch phone" />
+              <p className="text-xs text-slate-500">The code is printed on receipts, so keep it short and unique.</p>
+              <button className={btn}>Add branch</button>
             </form>
           </Card>
         </div>
@@ -281,6 +333,31 @@ export function StaffSettings({ role }: { role: Role }) {
                 <Receipt r={preview} />
               </div>
             )}
+          </Card>
+
+          <Card title="Stock and tills">
+            <div className="grid gap-4 text-sm">
+              <label className="flex items-start gap-2">
+                <input type="checkbox" className="mt-1" checked={allowNegative} onChange={(e) => setAllowNegative(e.target.checked)} disabled={!isAdmin} />
+                <span>
+                  Keep selling when stock on hand runs out
+                  <span className="block text-xs text-slate-500">
+                    On: a sale is never refused, and stock can show below zero until you count and adjust it. Off: a sale that would take stock below zero is refused.
+                    Offline sales are always kept, because the goods have already changed hands.
+                  </span>
+                </span>
+              </label>
+              <label className="flex items-start gap-2">
+                <input type="checkbox" className="mt-1" checked={offlinePin} onChange={(e) => setOfflinePin(e.target.checked)} disabled={!isAdmin} />
+                <span>
+                  Allow cashier PIN switching while offline
+                  <span className="block text-xs text-slate-500">
+                    Tills keep a slow, salted check of each cashier&apos;s PIN, so they can switch cashiers without a connection. A PIN set before this option existed must be entered again to work offline.
+                    Anyone with access to a till can try PIN guesses offline, so use 6-digit PINs and keep this off unless you need it.
+                  </span>
+                </span>
+              </label>
+            </div>
           </Card>
 
           {isAdmin && <button className={`${btn} xl:col-span-2`}>Save business profile</button>}

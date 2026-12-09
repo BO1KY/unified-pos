@@ -1,26 +1,32 @@
-// Login throttle: 10 failed attempts per email+IP within 15 minutes. In-memory, so it resets on
-// restart and is per instance; adequate for a single-container shop deployment.
+import { prisma } from "./db";
+
+// Failed sign-in and PIN attempts are counted in the database, so every app instance shares one
+// limit: 10 failures per key within 15 minutes. A restart does not clear it.
 const WINDOW_MS = 15 * 60 * 1000;
 const MAX_FAILURES = 10;
-const failures = new Map<string, { count: number; first: number }>();
 
-export function loginBlocked(key: string): boolean {
-  const entry = failures.get(key);
-  if (!entry) return false;
-  if (Date.now() - entry.first > WINDOW_MS) {
-    failures.delete(key);
-    return false;
+export async function loginBlocked(key: string): Promise<boolean> {
+  const row = await prisma.loginAttempt.findUnique({ where: { key } });
+  if (!row || Date.now() - row.windowStart.getTime() > WINDOW_MS) return false;
+  return row.failures >= MAX_FAILURES;
+}
+
+export async function recordLoginFailure(key: string): Promise<void> {
+  const now = new Date();
+  const row = await prisma.loginAttempt.findUnique({ where: { key } });
+  if (!row || now.getTime() - row.windowStart.getTime() > WINDOW_MS) {
+    await prisma.loginAttempt.upsert({
+      where: { key },
+      create: { key, failures: 1, windowStart: now },
+      update: { failures: 1, windowStart: now },
+    });
+  } else {
+    await prisma.loginAttempt.update({ where: { key }, data: { failures: { increment: 1 } } });
   }
-  return entry.count >= MAX_FAILURES;
+  // Expired windows carry no information, so remove them to keep the table small.
+  await prisma.loginAttempt.deleteMany({ where: { windowStart: { lt: new Date(now.getTime() - WINDOW_MS) } } });
 }
 
-export function recordLoginFailure(key: string) {
-  const now = Date.now();
-  const entry = failures.get(key);
-  if (!entry || now - entry.first > WINDOW_MS) failures.set(key, { count: 1, first: now });
-  else entry.count += 1;
-}
-
-export function clearLoginFailures(key: string) {
-  failures.delete(key);
+export async function clearLoginFailures(key: string): Promise<void> {
+  await prisma.loginAttempt.deleteMany({ where: { key } });
 }

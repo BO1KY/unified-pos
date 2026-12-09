@@ -60,6 +60,14 @@ export const saleCreateSchema = z.object({
   payments: z.array(paymentSchema).min(1).max(10),
   cartDiscount: cents.optional(),
   offlineCreatedAt: z.coerce.date().nullable().optional(),
+  // Offline sales only: the cashier who was switched to on the till, and the receipt number
+  // taken from the till's reserved block. The server checks both before using them.
+  cashierId: z.string().max(64).nullable().optional(),
+  offlineReceiptNumber: z.string().max(40).nullable().optional(),
+});
+
+export const receiptBlockSchema = z.object({
+  size: z.number().int().min(1).max(100).optional(),
 });
 
 export const syncSchema = z.object({
@@ -142,9 +150,25 @@ export const businessUpdateSchema = z.object({
   receiptFont: z.enum(["mono", "sans", "serif"]).optional(),
   receiptPaperWidth: z.union([z.literal(58), z.literal(80)]).optional(),
   receiptAutoPrint: z.boolean().optional(),
+  allowNegativeStock: z.boolean().optional(),
+  allowOfflinePinSwitch: z.boolean().optional(),
 });
 
-export const partyUpdateSchema = partySchema.partial();
+export const partyUpdateSchema = partySchema.partial().extend({
+  // Archived parties keep their history and disappear from pickers. Restore with false.
+  isArchived: z.boolean().optional(),
+});
+
+export const branchCreateSchema = z.object({
+  code: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .regex(/^[A-Z0-9][A-Z0-9-]{1,11}$/, "Code is 2-12 letters, digits or dashes, e.g. HARBOUR"),
+  name: z.string().trim().min(1).max(120),
+  address: z.string().max(300).optional().nullable(),
+  phone: z.string().max(40).optional().nullable(),
+});
 
 export const customerPaymentSchema = z.object({
   amount: z.number().int().positive(),

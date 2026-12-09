@@ -3,9 +3,16 @@ import { ApiError, ok, readJson, requireSession, route } from "../../../../lib/h
 import { partySchema } from "../../../../lib/schemas";
 import { can } from "../../../../lib/rbac";
 
-export const GET = route(async () => {
+// Active suppliers by default. ?includeArchived=1 adds archived ones.
+export const GET = route(async (req) => {
   const session = await requireSession();
-  return ok(await prisma.supplier.findMany({ where: { businessId: session.businessId }, orderBy: { name: "asc" } }));
+  const includeArchived = new URL(req.url).searchParams.get("includeArchived") === "1";
+  return ok(
+    await prisma.supplier.findMany({
+      where: { businessId: session.businessId, ...(includeArchived ? {} : { isArchived: false }) },
+      orderBy: { name: "asc" },
+    }),
+  );
 });
 
 export const POST = route(async (req) => {
