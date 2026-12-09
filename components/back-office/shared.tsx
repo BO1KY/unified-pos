@@ -43,7 +43,8 @@ export function Stat({ label, value, tone }: { label: string; value: string; ton
 // Figures in one ruled strip: the hairlines are the gaps between cells, so the strip reads as a ledger line.
 export function StatStrip({ children }: { children: React.ReactNode }) {
   return (
-    <div className="grid grid-cols-2 gap-px overflow-hidden rounded-panel border border-line bg-line lg:grid-cols-4 [&>*]:rounded-none [&>*]:border-0">
+    // An odd last cell spans the row, so the hairline background never shows as an empty grey slot (for example, a cashier's three figures).
+    <div className="grid grid-cols-2 gap-px overflow-hidden rounded-panel border border-line bg-line lg:grid-cols-4 [&>*]:rounded-none [&>*]:border-0 [&>*:last-child:nth-child(odd)]:col-span-2">
       {children}
     </div>
   );

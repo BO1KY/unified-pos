@@ -17,6 +17,8 @@
   },
   "dependencies": {
     "@prisma/client": "^6.19.3",
+    "@zxing/browser": "^0.1.5",
+    "@zxing/library": "^0.21.3",
     "bcryptjs": "^3.0.3",
     "clsx": "^2.1.1",
     "dexie": "^4.4.7",

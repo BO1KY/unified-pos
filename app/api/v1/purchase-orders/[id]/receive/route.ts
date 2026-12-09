@@ -1,3 +1,4 @@
+import { can } from "../../../../../../lib/rbac";
 import { prisma } from "../../../../../../lib/db";
 import { ApiError, ok, readJson, requireSession, route } from "../../../../../../lib/http";
 import { purchaseOrderReceiveSchema } from "../../../../../../lib/schemas";
@@ -10,6 +11,7 @@ type Ctx = { params: Promise<{ id: string }> };
 // this branch with a PURCHASE_RECEIPT ledger row at the order's unit cost. Over-receiving is refused.
 export const POST = route<Ctx>(async (req, { params }) => {
   const session = await requireSession();
+  if (!can.managePurchasing(session.role)) throw new ApiError(403, "Forbidden");
   requireStockManager(session);
   const { id } = await params;
   const body = purchaseOrderReceiveSchema.parse(await readJson(req));

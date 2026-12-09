@@ -20,6 +20,7 @@ import { Receipt, type ReceiptData } from "./Receipt";
 import { EmailReceipt } from "./EmailReceipt";
 import { BRAND_FONTS, type BrandFontKey, type ReceiptFontKey } from "../../lib/fonts";
 import { DocumentView, type DocumentData } from "../documents/DocumentView";
+import { BarcodeScanner, CameraScanButton, useCameraButton } from "../scanner/BarcodeScanner";
 import { invoiceToDocument, quoteToDocument, type InvoiceResponse, type QuoteResponse } from "../documents/mappers";
 
 type Shift = { id: string; openingFloat: number };
@@ -83,6 +84,8 @@ export function PosTerminal() {
   const [offlineCashier, setOfflineCashierState] = useState<OfflineCashier | null>(null);
   const [offlineSwitchReady, setOfflineSwitchReady] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
+  const [scanOpen, setScanOpen] = useState(false);
+  const cameraButton = useCameraButton();
 
   const flash = useCallback((kind: "ok" | "err", text: string) => {
     setNotice({ kind, text });
@@ -197,7 +200,17 @@ export function PosTerminal() {
     setQuery("");
   }
 
-  function onSearchEnter() {
+  // A code read by the camera is matched exactly: barcode first, then SKU. A typed search keeps the
+  // fuller match (name or SKU, or the only result).
+  function onSearchEnter(scanned?: string) {
+    if (scanned !== undefined) {
+      const code = scanned.trim();
+      if (!code) return;
+      const match = products.find((p) => p.barcode === code) ?? products.find((p) => p.sku === code);
+      if (match) addProduct(match);
+      else flash("err", `No product has the barcode ${code}`);
+      return;
+    }
     const q = query.trim();
     if (!q) return;
     const byBarcode = products.find((p) => p.barcode === q);
@@ -533,6 +546,7 @@ export function PosTerminal() {
             Quotes
           </button>
           <button onClick={() => setModal("switch")} disabled={!online && !offlineSwitchReady} className="rounded bg-card/15 px-3 py-1.5 disabled:opacity-40">Switch cashier</button>
+          <a href="/app/back-office" className="rounded bg-card/15 px-3 py-1.5 underline-offset-2 hover:underline">Back office</a>
           {shift ? (
             <>
               <button
@@ -566,7 +580,7 @@ export function PosTerminal() {
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
         {/* Order panel: cart, totals and actions */}
         <section className="flex min-h-0 flex-col border-r border-line-strong bg-card md:w-[44%]">
-          <div className="flex items-center justify-between border-b border-line px-4 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-line px-4 py-3">
             <span className="text-sm font-semibold text-muted">Current order</span>
             <span className="text-xs text-muted">F2 search · F4 discount · F8 hold · F12 pay</span>
           </div>
@@ -662,15 +676,24 @@ export function PosTerminal() {
 
         {/* Product panel: search and touch tiles */}
         <section className="flex min-h-0 flex-1 flex-col p-4">
-          <input
-            ref={searchRef}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && onSearchEnter()}
-            placeholder="Scan barcode, or search name / SKU"
-            autoFocus
-            className="mb-4 w-full rounded-xl border border-line-strong bg-card px-4 py-3 text-lg outline-none focus:border-[var(--brand)]"
-            aria-label="Search or scan product"
+          <div className="mb-4 flex items-stretch gap-2">
+            <input
+              ref={searchRef}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && onSearchEnter()}
+              placeholder="Scan barcode, or search name / SKU"
+              autoFocus
+              className="min-w-0 flex-1 rounded-xl border border-line-strong bg-card px-4 py-3 text-lg outline-none focus:border-[var(--brand)]"
+              aria-label="Search or scan product"
+            />
+            {cameraButton && <CameraScanButton onClick={() => setScanOpen(true)} className="rounded-xl px-3" />}
+          </div>
+          <BarcodeScanner
+            open={scanOpen}
+            onClose={() => setScanOpen(false)}
+            onDetected={(code) => { setScanOpen(false); onSearchEnter(code); }}
+            title="Scan a product"
           />
           <div className="grid min-h-0 flex-1 auto-rows-min grid-cols-2 gap-3 overflow-y-auto sm:grid-cols-3 xl:grid-cols-4">
             {filtered.map((p) => (

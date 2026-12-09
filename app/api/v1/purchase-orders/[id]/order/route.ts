@@ -1,3 +1,4 @@
+import { can } from "../../../../../../lib/rbac";
 import { prisma } from "../../../../../../lib/db";
 import { ApiError, ok, requireSession, route } from "../../../../../../lib/http";
 import { purchaseOrderInclude, requireStockManager } from "../../../../../../lib/purchasing";
@@ -7,6 +8,7 @@ type Ctx = { params: Promise<{ id: string }> };
 // Sends a draft order to the supplier. No stock moves yet.
 export const POST = route<Ctx>(async (_req, { params }) => {
   const session = await requireSession();
+  if (!can.managePurchasing(session.role)) throw new ApiError(403, "Forbidden");
   requireStockManager(session);
   const { id } = await params;
   const result = await prisma.purchaseOrder.updateMany({

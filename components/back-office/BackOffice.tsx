@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
 import { Calculator, ChartColumn, ClipboardList, Clock, Kanban, LayoutDashboard, Menu, Moon, Package, Receipt, Settings, Sun, Target, Truck, UserRound, Users, Wallet, X, type LucideIcon } from "lucide-react";
 import { api } from "../../lib/api-client";
+import { can } from "../../lib/rbac";
 import { setDefaultCurrency, btnGhost } from "./shared";
 import { Dashboard } from "./Dashboard";
 import { Inventory } from "./Inventory";
@@ -20,6 +20,7 @@ import { HR } from "./HR";
 import { Projects } from "./Projects";
 
 type Me = { id: string; name: string; role: "ADMIN" | "MANAGER" | "CASHIER" };
+type Role = Me["role"];
 
 type TabKey = "dashboard" | "sales" | "shifts" | "inventory" | "purchasing" | "ledger" | "expenses" | "accounting" | "reports" | "parties" | "crm" | "hr" | "projects" | "settings";
 
@@ -50,12 +51,35 @@ const GROUPS: { label: string; items: { key: TabKey; label: string; icon: Lucide
 ];
 const ITEMS = GROUPS.flatMap((g) => g.items);
 
+// Which role may open each module. It mirrors the API gates in lib/rbac.ts, so a module never
+// appears for a role whose requests would be refused. Modules not listed are open to every staff role
+// (sales, inventory, HR with its own-records view, and the dashboard without profit).
+const ALLOWED: Partial<Record<TabKey, (role: Role) => boolean>> = {
+  shifts: (r) => r !== "CASHIER",
+  purchasing: (r) => can.managePurchasing(r),
+  ledger: (r) => can.adjustStock(r),
+  expenses: (r) => can.recordExpenses(r),
+  accounting: (r) => can.manageAccounts(r),
+  reports: (r) => can.seeProfitReports(r),
+  parties: (r) => can.manageCustomers(r),
+  crm: (r) => can.manageCrm(r),
+  projects: (r) => can.manageProjects(r),
+  settings: (r) => r !== "CASHIER",
+};
+
+function visibleGroups(role: Role) {
+  return GROUPS
+    .map((g) => ({ ...g, items: g.items.filter((i) => (ALLOWED[i.key] ? ALLOWED[i.key]!(role) : true)) }))
+    .filter((g) => g.items.length > 0);
+}
+
 // `rail` is the desktop and tablet sidebar: icons only up to 1024px, labels from 1024px.
 // The phone drawer always shows labels.
-function NavList({ tab, onPick, rail }: { tab: TabKey; onPick: (k: TabKey) => void; rail: boolean }) {
+function NavList({ tab, onPick, rail, role }: { tab: TabKey; onPick: (k: TabKey) => void; rail: boolean; role: Role }) {
+  const groups = visibleGroups(role);
   return (
     <nav aria-label="Back office" className="flex flex-col gap-4">
-      {GROUPS.map((g) => (
+      {groups.map((g) => (
         <div key={g.label}>
           <div className={`mb-1 px-3 text-xs font-medium text-muted ${rail ? "hidden lg:block" : ""}`}>{g.label}</div>
           <ul className="flex flex-col gap-0.5">
@@ -136,15 +160,6 @@ export function BackOffice() {
   }, [drawerOpen]);
 
   if (!me) return <div className="p-8 text-muted">Loading…</div>;
-  if (me.role === "CASHIER") {
-    return (
-      <div className="p-8">
-        <p className="mb-3">The back office is for managers and admins.</p>
-        <Link href="/app/pos" className="font-semibold text-brand underline">Go to the POS</Link>
-      </div>
-    );
-  }
-
   const current = ITEMS.find((i) => i.key === tab) ?? ITEMS[0];
 
   async function signOut() {
@@ -156,7 +171,7 @@ export function BackOffice() {
     <div className="flex min-h-screen">
       <aside className="sticky top-0 hidden h-screen w-16 shrink-0 flex-col overflow-y-auto border-r border-line bg-card p-2 md:flex lg:w-60 lg:p-3">
         <div className="mb-4 hidden px-3 font-display text-lg text-ink lg:block">Back office</div>
-        <NavList tab={tab} onPick={setTab} rail />
+        <NavList tab={tab} onPick={setTab} rail role={me.role} />
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
@@ -198,7 +213,7 @@ export function BackOffice() {
                 <X size={20} aria-hidden />
               </button>
             </div>
-            <NavList tab={tab} onPick={(k) => { setTab(k); setDrawerOpen(false); }} rail={false} />
+            <NavList tab={tab} onPick={(k) => { setTab(k); setDrawerOpen(false); }} rail={false} role={me.role} />
           </div>
         </>
       )}

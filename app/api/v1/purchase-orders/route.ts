@@ -1,3 +1,4 @@
+import { can } from "../../../../lib/rbac";
 import { prisma } from "../../../../lib/db";
 import { ApiError, ok, readJson, requireSession, route } from "../../../../lib/http";
 import { purchaseOrderCreateSchema } from "../../../../lib/schemas";
@@ -21,6 +22,7 @@ export const GET = route(async () => {
 // Creates a draft order. Nothing is received or costed until the order is sent and stock arrives.
 export const POST = route(async (req) => {
   const session = await requireSession();
+  if (!can.managePurchasing(session.role)) throw new ApiError(403, "Forbidden");
   requireStockManager(session);
   const body = purchaseOrderCreateSchema.parse(await readJson(req));
 

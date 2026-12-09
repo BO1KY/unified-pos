@@ -4,6 +4,9 @@ import { useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { api, ApiClientError } from "../../lib/api-client";
 
+const field =
+  "mt-1.5 block min-h-11 w-full rounded-control border border-line-strong bg-card px-3 py-2 text-base text-ink placeholder:text-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand sm:text-sm";
+
 // Role-based landing page. The `next` param is honoured only if it stays inside /app.
 export default function LoginForm() {
   const router = useRouter();
@@ -31,14 +34,23 @@ export default function LoginForm() {
 
   return (
     <form onSubmit={onSubmit} className="space-y-4">
-      <label className="block text-sm font-medium">Email
-        <input name="email" type="email" required autoComplete="username" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />
+      <label className="block text-sm font-medium text-ink">
+        Email
+        <input name="email" type="email" required autoComplete="username" className={field} />
       </label>
-      <label className="block text-sm font-medium">Password
-        <input name="password" type="password" required autoComplete="current-password" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />
+      <label className="block text-sm font-medium text-ink">
+        Password
+        <input name="password" type="password" required autoComplete="current-password" className={field} />
       </label>
-      {error && <p className="text-sm text-red-600">{error}</p>}
-      <button disabled={busy} className="w-full rounded-lg bg-[var(--brand)] py-2.5 font-semibold text-white disabled:opacity-60">
+      {error && (
+        <p role="alert" className="rounded-control bg-danger/10 px-3 py-2 text-sm text-danger">
+          {error}
+        </p>
+      )}
+      <button
+        disabled={busy}
+        className="min-h-11 w-full rounded-control bg-brand px-4 py-2.5 font-semibold text-white hover:bg-brand-dark focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-60"
+      >
         {busy ? "Signing in…" : "Sign in"}
       </button>
     </form>

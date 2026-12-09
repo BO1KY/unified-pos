@@ -23,4 +23,6 @@ export const can = {
   manageStaffRecords: (role: Role) => role !== "CASHIER",
   // Projects and tasks: everyone except cashiers.
   manageProjects: (role: Role) => role !== "CASHIER",
+  // Purchase orders: raising, ordering, receiving and closing supplier orders. Managers and admins.
+  managePurchasing: (role: Role) => role !== "CASHIER",
 } as const;

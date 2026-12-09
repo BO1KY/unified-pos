@@ -7,7 +7,7 @@ import { Card, Stat, StatStrip, Table, money } from "./shared";
 type Dash = {
   todayRevenue: number;
   todayRevenueExTax: number;
-  todayGrossProfit: number;
+  todayGrossProfit: number | null;
   transactionCount: number;
   topProducts: { name: string; quantity: number }[];
   lowStock: { name: string; sku: string; quantity: number }[];
@@ -29,7 +29,7 @@ export function Dashboard() {
         <StatStrip>
           <Stat label="Takings (incl. tax)" value={money(d.todayRevenue)} />
           <Stat label="Revenue (ex tax)" value={money(d.todayRevenueExTax)} />
-          <Stat label="Gross profit" value={money(d.todayGrossProfit)} />
+          {d.todayGrossProfit !== null && <Stat label="Gross profit" value={money(d.todayGrossProfit)} />}
           <Stat label="Transactions" value={String(d.transactionCount)} />
         </StatStrip>
       </div>

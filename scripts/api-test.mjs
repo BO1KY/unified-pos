@@ -560,6 +560,36 @@ async function main() {
   r = await admin.get(`/api/v1/tasks?projectId=${proj.id}`);
   check("the deleted task is gone", r.status === 200 && r.data.length === 1, r);
 
+  // ---------- Cashier access to the back office ----------
+  r = await cashierCrm.get("/api/v1/dashboard");
+  check("cashier sees the dashboard without gross profit", r.status === 200 && r.data.todayGrossProfit === null, r);
+  r = await admin.get("/api/v1/dashboard");
+  check("admin sees gross profit on the dashboard", r.status === 200 && typeof r.data.todayGrossProfit === "number", r);
+  r = await cashierCrm.get("/api/v1/reports/summary?from=2026-06-01&to=2026-06-30");
+  check("cashier cannot open the profit reports (403)", r.status === 403, r);
+  r = await cashierCrm.get("/api/v1/shifts");
+  check("cashier cannot list shifts for the back office (403)", r.status === 403, r);
+  r = await cashierCrm.get("/api/v1/customers");
+  check("cashier can read the customer list the POS uses (200)", r.status === 200, r);
+  r = await cashierCrm.post("/api/v1/customers", { name: "Walk-in Cash Ltd" });
+  check("cashier cannot create a customer (403)", r.status === 403, r);
+  r = await cashierCrm.get("/api/v1/sales");
+  check("cashier can read sales (200)", r.status === 200, r);
+  r = await cashierCrm.get("/api/v1/products");
+  check("cashier can read the product list (200)", r.status === 200, r);
+  r = await cashierCrm.get("/api/v1/hr/attendance?from=2000-01-01&to=2099-12-31");
+  check("cashier can read their own attendance (200)", r.status === 200, r);
+  r = await cashierCrm.post("/api/v1/purchase-orders", {});
+  check("cashier cannot raise a purchase order (403)", r.status === 403, r);
+  r = await cashierCrm.post("/api/v1/stocktakes", {});
+  check("cashier cannot start a stocktake (403)", r.status === 403, r);
+  r = await cashierCrm.post("/api/v1/transfers", {});
+  check("cashier cannot send stock between branches (403)", r.status === 403, r);
+  r = await cashierCrm.get("/api/v1/transfers");
+  check("cashier cannot read transfers (403)", r.status === 403, r);
+  r = await admin.post("/api/v1/purchase-orders", {});
+  check("admin passes the purchase-order gate (not 403)", r.status !== 403, r);
+
   r = await admin.post("/api/v1/auth/logout", {});
   check("logout succeeds", r.status === 200);
   const afterLogout = await admin.post("/api/v1/auth/refresh", {});

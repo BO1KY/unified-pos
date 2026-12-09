@@ -1,3 +1,4 @@
+import { can } from "../../../../../../lib/rbac";
 import { prisma } from "../../../../../../lib/db";
 import { ApiError, ok, requireSession, route } from "../../../../../../lib/http";
 import { lockStocktake, requireStockManager } from "../../../../../../lib/purchasing";
@@ -9,6 +10,7 @@ type Ctx = { params: Promise<{ id: string }> };
 // between its count and the quantity on hand at completion. Products that were not counted are left alone.
 export const POST = route<Ctx>(async (_req, { params }) => {
   const session = await requireSession();
+  if (!can.adjustStock(session.role)) throw new ApiError(403, "Forbidden");
   requireStockManager(session);
   const { id } = await params;
 

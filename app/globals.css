@@ -96,10 +96,16 @@ td, .num { font-variant-numeric: tabular-nums; }
 /* Keyboard focus is always visible, in the brand colour. */
 :focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 
-/* Touch screens get 44px targets (WCAG 2.5.5). Checkboxes and radios keep their native size. */
+/* Things you can press show a pointer; things that cannot be used right now say so. */
+button, [role="button"], a[href], summary { cursor: pointer; }
+:disabled { cursor: not-allowed; }
+
+/* Touch screens get 44px targets (WCAG 2.5.5). Checkboxes and radios keep their native size.
+   Fields stay at 16px on touch screens, so iOS does not zoom in when one is tapped. */
 @media (pointer: coarse) {
   button, a, select, textarea,
   input:not([type="checkbox"]):not([type="radio"]) { min-height: 44px; }
+  :is(input, select, textarea):not([type="checkbox"]):not([type="radio"]) { font-size: 16px; }
 }
 
 /* On a phone, a data table becomes a stack of labelled rows. Each cell carries its column name in data-label. */

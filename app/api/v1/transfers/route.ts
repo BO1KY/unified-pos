@@ -1,3 +1,4 @@
+import { can } from "../../../../lib/rbac";
 import { prisma } from "../../../../lib/db";
 import { ApiError, ok, readJson, requireSession, route } from "../../../../lib/http";
 import { transferCreateSchema } from "../../../../lib/schemas";
@@ -22,6 +23,7 @@ export const GET = route(async () => {
 // receiving branch receives the transfer. Stock cannot go below zero to make a transfer.
 export const POST = route(async (req) => {
   const session = await requireSession();
+  if (!can.adjustStock(session.role)) throw new ApiError(403, "Forbidden");
   requireStockManager(session);
   const body = transferCreateSchema.parse(await readJson(req));
 

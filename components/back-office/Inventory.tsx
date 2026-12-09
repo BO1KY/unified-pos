@@ -6,6 +6,7 @@ import { api, ApiClientError } from "../../lib/api-client";
 import { downloadFile, parseCsv, toCsv } from "../../lib/csv";
 import { Card, Table, input, btn, btnGhost, money, toCentsInput, useAction } from "./shared";
 import { Modal } from "../pos/Modal";
+import { ScanInput } from "../scanner/BarcodeScanner";
 
 type Product = {
   id: string; sku: string; barcode: string | null; name: string; description: string | null; sellingPrice: number; costPrice?: number;
@@ -152,7 +153,7 @@ export function Inventory({ role }: { role: Role }) {
               </div>
             }
           >
-            <input className={`${input} mb-3`} placeholder="Filter by name, SKU or barcode" value={search} onChange={(e) => setSearch(e.target.value)} />
+            <ScanInput wrapClassName="mb-3" className={input} placeholder="Filter by name, SKU or barcode" aria-label="Filter products" value={search} onChange={(e) => setSearch(e.target.value)} />
             <div className="overflow-x-auto">
               <table className="table-stack w-full text-left text-sm">
                 <thead className="border-b border-line text-xs font-medium text-muted">
@@ -193,7 +194,7 @@ export function Inventory({ role }: { role: Role }) {
           <Card title="New product">
             <form onSubmit={createProduct} className="grid grid-cols-2 gap-3 text-sm">
               <input name="sku" required placeholder="SKU" className={input} />
-              <input name="barcode" placeholder="Barcode" className={input} />
+              <ScanInput name="barcode" placeholder="Barcode" className={input} aria-label="Barcode" />
               <input name="name" required placeholder="Name" className={`${input} col-span-2`} />
               <input name="price" required inputMode="decimal" placeholder="Price" className={input} />
               {canCost && <input name="cost" inputMode="decimal" placeholder="Cost" className={input} />}
@@ -258,7 +259,7 @@ export function Inventory({ role }: { role: Role }) {
         <Modal title={`Edit ${editing.name}`} onClose={() => setEditing(null)} wide>
           <form key={editing.id} onSubmit={saveProduct} className="grid grid-cols-1 gap-3 text-sm md:grid-cols-2">
             <label>SKU<input name="sku" defaultValue={editing.sku} required className={`${input} mt-1`} /></label>
-            <label>Barcode<input name="barcode" defaultValue={editing.barcode ?? ""} className={`${input} mt-1`} /></label>
+            <label>Barcode<ScanInput name="barcode" defaultValue={editing.barcode ?? ""} wrapClassName="mt-1" className={input} /></label>
             <label className="md:col-span-2">Name<input name="name" defaultValue={editing.name} required className={`${input} mt-1`} /></label>
             <label className="md:col-span-2">Description<textarea name="description" rows={2} defaultValue={editing.description ?? ""} className={`${input} mt-1`} /></label>
             <label>Selling price<input name="price" inputMode="decimal" defaultValue={(editing.sellingPrice / 100).toFixed(2)} required className={`${input} mt-1`} /></label>
