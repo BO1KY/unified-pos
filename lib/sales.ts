@@ -2,9 +2,9 @@ import { Prisma, PaymentLineMethod, MovementType, type PrismaClient } from "@pri
 import { prisma } from "./db";
 import type { Session } from "./auth";
 import { ApiError } from "./http";
-import { allocate } from "./money";
 import { acceptOfflineReceiptNumber, nextReceiptNumber } from "./receipts";
 import { moveStock } from "./stock";
+import { priceCart } from "./pricing";
 
 type Tx = Parameters<Parameters<PrismaClient["$transaction"]>[0]>[0];
 
@@ -29,6 +29,8 @@ export type CreateSaleInput = {
   // Offline sales only (see createSale).
   cashierId?: string | null;
   offlineReceiptNumber?: string | null;
+  // Online only: the open quote this sale completes.
+  quoteId?: string | null;
 };
 
 export async function currentOpenShift(branchId: string) {
@@ -82,44 +84,49 @@ export async function createSale(session: Session, input: CreateSaleInput) {
     cashierId = cashier.id;
   }
 
-  if (input.customerId) {
+  if (input.quoteId && isOffline) throw new ApiError(422, "Quotes can only be completed while online");
+
+  // A quote is sold as it was offered: its lines, agreed unit prices and discounts. The cart sent with the
+  // request is ignored, so a quote cannot change between offer and payment. Tax is worked out at today's rate.
+  let items = input.items;
+  let cartDiscount = input.cartDiscount;
+  let customerId = input.customerId ?? null;
+  if (input.quoteId) {
+    const quote = await prisma.quote.findFirst({
+      where: { id: input.quoteId, branchId: session.branchId, status: "OPEN" },
+      include: { lines: true },
+    });
+    if (!quote) throw new ApiError(409, "This quote has already been used or cancelled");
+    items = quote.lines.map((l) => ({
+      productId: l.productId,
+      quantity: l.quantity,
+      unitPrice: l.unitPrice,
+      discount: l.discountAmount,
+    }));
+    cartDiscount = 0;
+    customerId = customerId ?? quote.customerId;
+  }
+
+  if (customerId) {
     const customer = await prisma.customer.findFirst({
-      where: { id: input.customerId, businessId: session.businessId, isArchived: false },
+      where: { id: customerId, businessId: session.businessId, isArchived: false },
       select: { id: true },
     });
     if (!customer) throw new ApiError(422, "Customer not found or archived");
   }
 
-  const productIds = [...new Set(input.items.map((i) => i.productId))];
+  const productIds = [...new Set(items.map((i) => i.productId))];
   const products = await prisma.product.findMany({
     where: { id: { in: productIds }, businessId: session.businessId, isActive: true },
   });
   if (products.length !== productIds.length) throw new ApiError(422, "One or more products are unavailable");
   const byId = new Map(products.map((p) => [p.id, p]));
 
-  // Price each line. Online: server price. Offline sync: the price the customer was charged.
-  const lines = input.items.map((item) => {
-    const p = byId.get(item.productId)!;
-    if (!Number.isInteger(item.quantity) || item.quantity <= 0) throw new ApiError(422, "Quantity must be a positive integer");
-    const unit = isOffline && item.unitPrice !== undefined ? item.unitPrice : p.sellingPrice;
-    const gross = unit * item.quantity;
-    const discount = Math.min(item.discount ?? 0, gross);
-    return { product: p, quantity: item.quantity, unit, gross, discount, net: gross - discount };
-  });
-
-  const lineNetTotal = lines.reduce((s, l) => s + l.net, 0);
-  const cartDiscount = Math.min(input.cartDiscount ?? 0, lineNetTotal);
-  const cartShares = allocate(cartDiscount, lines.map((l) => l.net));
-  const finalLines = lines.map((l, idx) => {
-    const net = l.net - cartShares[idx];
-    const tax = Math.round((net * Number(l.product.taxRate)) / 100);
-    return { ...l, discountTotal: l.discount + cartShares[idx], net, tax, lineTotal: net + tax };
-  });
-
-  const subtotal = finalLines.reduce((s, l) => s + l.net, 0);
-  const taxTotal = finalLines.reduce((s, l) => s + l.tax, 0);
-  const discountTotal = finalLines.reduce((s, l) => s + l.discountTotal, 0);
-  const grandTotal = subtotal + taxTotal;
+  // Price each line. Online: server price, except for quotes, which keep their agreed prices.
+  // Offline sync: the price the customer was charged.
+  const priced = priceCart(items, byId, { honourUnitPrice: isOffline || Boolean(input.quoteId), cartDiscount });
+  const finalLines = priced.lines;
+  const { subtotal, taxTotal, discountTotal, grandTotal } = priced;
 
   // Apply payments in order. Cash may be tendered above the amount due; the excess is change.
   let due = grandTotal;
@@ -136,7 +143,7 @@ export async function createSale(session: Session, input: CreateSaleInput) {
   if (due > 0) throw new ApiError(422, "Payment does not cover the total", { balanceDue: due });
 
   const creditOnSale = paymentRows.filter((p) => p.method === "CREDIT").reduce((s, p) => s + p.amountApplied, 0);
-  if (creditOnSale > 0 && !input.customerId) throw new ApiError(422, "A customer is required for credit sales");
+  if (creditOnSale > 0 && !customerId) throw new ApiError(422, "A customer is required for credit sales");
 
   const distinctMethods = new Set(input.payments.map((p) => p.method));
   const paymentMethod = distinctMethods.size > 1 ? "SPLIT" : input.payments[0].method;
@@ -145,7 +152,7 @@ export async function createSale(session: Session, input: CreateSaleInput) {
     const sale = await prisma.$transaction(async (tx) => {
       if (creditOnSale > 0) {
         const customer = await tx.customer.findFirst({
-          where: { id: input.customerId!, businessId: session.businessId, isArchived: false },
+          where: { id: customerId!, businessId: session.businessId, isArchived: false },
         });
         if (!customer) throw new ApiError(422, "Customer not found or archived");
         if (customer.creditLimit === 0) throw new ApiError(422, "This customer does not have a credit account");
@@ -170,7 +177,7 @@ export async function createSale(session: Session, input: CreateSaleInput) {
           branchId: session.branchId,
           shiftId: input.shiftId ?? null,
           cashierId,
-          customerId: input.customerId ?? null,
+          customerId,
           subtotal,
           taxTotal,
           discountTotal,
@@ -196,6 +203,15 @@ export async function createSale(session: Session, input: CreateSaleInput) {
         },
         include: { items: true, payments: true },
       });
+
+      // A quote converts to this sale once. If it was already used or cancelled, the whole sale is refused.
+      if (input.quoteId) {
+        const linked = await tx.quote.updateMany({
+          where: { id: input.quoteId, branchId: session.branchId, status: "OPEN" },
+          data: { status: "CONVERTED", convertedSaleId: created.id },
+        });
+        if (linked.count !== 1) throw new ApiError(409, "This quote has already been used or cancelled");
+      }
 
       for (const l of finalLines) {
         if (!l.product.trackInventory) continue;

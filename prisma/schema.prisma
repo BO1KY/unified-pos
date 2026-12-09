@@ -77,6 +77,12 @@ enum TransferStatus {
   CANCELLED
 }
 
+enum QuoteStatus {
+  OPEN
+  CONVERTED
+  CANCELLED
+}
+
 model Business {
   id             String   @id @default(cuid())
   name           String
@@ -126,6 +132,9 @@ model Branch {
   // Last purchase order and transfer numbers issued by this branch (PO-MAIN-000001, TR-MAIN-000001).
   purchaseOrderSeq Int @default(0) @map("purchase_order_seq")
   transferSeq      Int @default(0) @map("transfer_seq")
+  // Last quote and invoice numbers issued by this branch (QT-MAIN-000001, INV-MAIN-000001).
+  quoteSeq         Int @default(0) @map("quote_seq")
+  invoiceSeq       Int @default(0) @map("invoice_seq")
   createdAt  DateTime @default(now()) @map("created_at")
 
   business  Business       @relation(fields: [businessId], references: [id])
@@ -140,6 +149,9 @@ model Branch {
   stocktakes     Stocktake[]
   transfersOut   StockTransfer[] @relation("TransferFrom")
   transfersIn    StockTransfer[] @relation("TransferTo")
+  heldSales      HeldSale[]
+  quotes         Quote[]
+  expenses       Expense[]
 
   @@index([businessId])
   @@map("branches")
@@ -165,6 +177,9 @@ model User {
   ledger   StockLedger[]
   refreshTokens RefreshToken[]
   customerPayments CustomerPayment[]
+  heldSales        HeldSale[]
+  quotesMade       Quote[]
+  expensesRecorded Expense[]
 
   @@index([branchId])
   @@map("users")
@@ -209,6 +224,7 @@ model Product {
   purchaseOrderLines PurchaseOrderLine[]
   stocktakeLines     StocktakeLine[]
   transferLines      StockTransferLine[]
+  quoteLines         QuoteLine[]
 
   @@unique([businessId, sku])
   @@unique([businessId, barcode])
@@ -307,6 +323,7 @@ model Customer {
   business Business @relation(fields: [businessId], references: [id])
   sales    Sale[]
   payments CustomerPayment[]
+  quotes   Quote[]
 
   @@map("customers")
 }
@@ -385,6 +402,9 @@ model Sale {
   statusReason    String?    @map("status_reason")
   offlineCreatedAt DateTime? @map("offline_created_at")
   syncedAt        DateTime?  @map("synced_at")
+  // Invoice number, given the first time the sale is printed as an invoice. Null until then.
+  invoiceNumber   String?    @unique @map("invoice_number")
+  invoicedAt      DateTime?  @map("invoiced_at")
   createdAt       DateTime   @default(now()) @map("created_at")
 
   branch   Branch       @relation(fields: [branchId], references: [id])
@@ -587,4 +607,86 @@ model StockTransferLine {
 
   @@index([transferId])
   @@map("stock_transfer_lines")
+}
+
+// A cart parked with F8 or the Hold button. Stock is not touched until the sale is completed.
+model HeldSale {
+  id          String   @id @default(cuid())
+  branchId    String   @map("branch_id")
+  createdById String   @map("created_by")
+  label       String?
+  // Cart as entered: { items: [{ productId, quantity, discount }], cartDiscount }. Prices are set when it is paid.
+  payload     Json
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  branch    Branch @relation(fields: [branchId], references: [id])
+  createdBy User   @relation(fields: [createdById], references: [id])
+
+  @@index([branchId, createdAt])
+  @@map("held_sales")
+}
+
+// A priced offer for one branch. Nothing is sold or stocked until it is loaded into a sale and paid.
+model Quote {
+  id              String      @id @default(cuid())
+  number          String      @unique // QT-MAIN-000001
+  branchId        String      @map("branch_id")
+  createdById     String      @map("created_by")
+  customerId      String?     @map("customer_id")
+  status          QuoteStatus @default(OPEN)
+  notes           String?
+  subtotal        Int
+  taxTotal        Int         @map("tax_total")
+  discountTotal   Int         @default(0) @map("discount_total")
+  grandTotal      Int         @map("grand_total")
+  // Set when a sale is completed from this quote. A quote converts only once.
+  convertedSaleId String?     @unique @map("converted_sale_id")
+  createdAt       DateTime    @default(now()) @map("created_at")
+  updatedAt       DateTime    @updatedAt @map("updated_at")
+
+  branch    Branch      @relation(fields: [branchId], references: [id])
+  createdBy User        @relation(fields: [createdById], references: [id])
+  customer  Customer?   @relation(fields: [customerId], references: [id])
+  lines     QuoteLine[]
+
+  @@index([branchId, status])
+  @@map("quotes")
+}
+
+model QuoteLine {
+  id             String  @id @default(cuid())
+  quoteId        String  @map("quote_id")
+  productId      String  @map("product_id")
+  productName    String  @map("product_name")
+  quantity       Int
+  unitPrice      Int     @map("unit_price")
+  discountAmount Int     @default(0) @map("discount_amount")
+  taxAmount      Int     @map("tax_amount")
+  lineTotal      Int     @map("line_total")
+
+  quote   Quote   @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id])
+
+  @@index([quoteId])
+  @@map("quote_lines")
+}
+
+// Money the business spends, per branch. The amount includes any tax, which is recorded separately.
+model Expense {
+  id           String            @id @default(cuid())
+  branchId     String            @map("branch_id")
+  recordedById String            @map("recorded_by")
+  category     String
+  description  String?
+  amount       Int               // cents, including tax
+  taxAmount    Int               @default(0) @map("tax_amount")
+  paidBy       PaymentLineMethod @map("paid_by")
+  expenseDate  DateTime          @map("expense_date")
+  createdAt    DateTime          @default(now()) @map("created_at")
+
+  branch     Branch @relation(fields: [branchId], references: [id])
+  recordedBy User   @relation(fields: [recordedById], references: [id])
+
+  @@index([branchId, expenseDate])
+  @@map("expenses")
 }

@@ -65,7 +65,47 @@ export const saleCreateSchema = z.object({
   // taken from the till's reserved block. The server checks both before using them.
   cashierId: z.string().max(64).nullable().optional(),
   offlineReceiptNumber: z.string().max(40).nullable().optional(),
+  // Online only: the open quote this sale completes. It is marked converted in the same transaction.
+  quoteId: z.string().max(64).nullable().optional(),
 });
+
+// Held carts, quotes and expenses. Prices are never accepted from the client here: the server prices the cart.
+const cartLineSchema = z.object({
+  productId: z.string().min(1),
+  quantity: z.number().int().positive().max(1_000_000),
+  discount: cents.optional(),
+});
+const cartItems = z
+  .array(cartLineSchema)
+  .min(1)
+  .max(200)
+  .refine((lines) => new Set(lines.map((l) => l.productId)).size === lines.length, "Each product can appear only once");
+
+export const heldSaleSchema = z.object({
+  label: z.string().trim().max(60).optional().nullable(),
+  items: cartItems,
+  cartDiscount: cents.optional(),
+  customerId: z.string().nullable().optional(),
+});
+
+export const quoteCreateSchema = z.object({
+  items: cartItems,
+  cartDiscount: cents.optional(),
+  customerId: z.string().nullable().optional(),
+  notes: z.string().trim().max(500).optional().nullable(),
+});
+
+export const expenseCreateSchema = z
+  .object({
+    category: z.string().trim().min(1).max(60),
+    description: z.string().trim().max(200).optional().nullable(),
+    amount: z.number().int().positive().max(100_000_000),
+    taxAmount: cents.optional(),
+    paidBy: z.enum(["CASH", "CARD", "MOBILE_MONEY"]),
+    // The day the money was spent, as YYYY-MM-DD. Defaults to today.
+    expenseDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use the date as YYYY-MM-DD").optional(),
+  })
+  .refine((v) => (v.taxAmount ?? 0) <= v.amount, { message: "Tax cannot be more than the amount", path: ["taxAmount"] });
 
 export const receiptBlockSchema = z.object({
   size: z.number().int().min(1).max(100).optional(),

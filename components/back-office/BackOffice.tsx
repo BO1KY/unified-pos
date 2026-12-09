@@ -9,6 +9,7 @@ import { Inventory } from "./Inventory";
 import { Purchasing } from "./Purchasing";
 import { Ledger } from "./Ledger";
 import { SalesPanel } from "./SalesPanel";
+import { Expenses } from "./Expenses";
 import { ShiftsPanel, ReportsPanel } from "./ReportsPanel";
 import { StaffSettings } from "./StaffSettings";
 import { Parties } from "./Parties";
@@ -21,6 +22,7 @@ const TABS = [
   { key: "purchasing", label: "Purchasing" },
   { key: "ledger", label: "Stock ledger" },
   { key: "sales", label: "Sales" },
+  { key: "expenses", label: "Expenses" },
   { key: "shifts", label: "Shifts" },
   { key: "reports", label: "Reports" },
   { key: "parties", label: "Customers & suppliers" },
@@ -81,6 +83,7 @@ export function BackOffice() {
         {tab === "purchasing" && <Purchasing />}
         {tab === "ledger" && <Ledger />}
         {tab === "sales" && <SalesPanel role={me.role} />}
+        {tab === "expenses" && <Expenses role={me.role} />}
         {tab === "shifts" && <ShiftsPanel />}
         {tab === "reports" && <ReportsPanel />}
         {tab === "parties" && <Parties />}

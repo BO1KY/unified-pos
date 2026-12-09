@@ -6,7 +6,8 @@
 // Scenarios: a corner cafe (cash, card, split, receipt order), a regular on account (credit limit,
 // paying down a tab), a customer who moves away (archiving), a shop that stops overselling,
 // a second branch, purchasing and stock (orders, receipts, stocktakes, transfers), a till that goes
-// offline (receipt blocks), offline cashier switching, a PIN lockout, and a cash-up that balances to the cent.
+// offline (receipt blocks), offline cashier switching, held carts, quotes, invoices and expenses,
+// a PIN lockout, and a cash-up that balances to the cent.
 import { pbkdf2Sync, randomUUID } from "node:crypto";
 
 const BASE = process.env.BASE ?? "http://127.0.0.1:3100";
@@ -684,6 +685,193 @@ async function main() {
   check("session is now Night Cashier", r.data?.name === "Night Cashier", r.data);
 
   // ---------------------------------------------------------------------------------------------
+  {
+    // Held carts, quotes, invoices and expenses. Quotes and voids are paid by card, so the drawer is unchanged.
+    section("Phase 1: held carts, quotes, invoices and expenses");
+    const currentShift = (await cashier.get("/api/v1/shifts/current")).data;
+    const lineTotalsOf = (p, qty, disc = 0) => {
+      const gross = p.sellingPrice * qty;
+      const net = gross - Math.min(disc, gross);
+      const tax = taxOn(net, Number(p.taxRate));
+      return { net, tax, total: net + tax };
+    };
+
+    // Held carts: parked on the server, no stock moved, and picked up once.
+    const espressoBeforeHold = await stockOf(cashier, "DR-001");
+    r = await cashier.post("/api/v1/held-sales", {
+      items: [{ productId: espresso.id, quantity: 2, discount: 0 }, { productId: croissant.id, quantity: 1, discount: 0 }],
+    });
+    check("a cart can be held for later", r.status === 201 && Boolean(r.data?.id), r);
+    const heldA = r.data;
+    check("holding a cart moves no stock", (await stockOf(cashier, "DR-001")) === espressoBeforeHold);
+    r = await cashier.get("/api/v1/held-sales");
+    check("the held cart is listed for this branch", r.data?.some((h) => h.id === heldA.id), r.data);
+    r = await cashier.post("/api/v1/held-sales", { items: [] });
+    check("an empty cart cannot be held", r.status === 422, r);
+    r = await cashier.post("/api/v1/held-sales", { items: [{ productId: espresso.id, quantity: 1 }, { productId: espresso.id, quantity: 1 }] });
+    check("a product can appear only once in a held cart", r.status === 422, r);
+    r = await cashier.post("/api/v1/held-sales", { items: [{ productId: "no-such-product", quantity: 1 }] });
+    check("a held cart with an unknown product is refused", r.status === 422, r);
+    r = await harbourManager.get("/api/v1/held-sales");
+    check("another branch cannot see this branch's held carts", r.status === 200 && !r.data.some((h) => h.id === heldA.id), r.data);
+    r = await cashier.post(`/api/v1/held-sales/${heldA.id}/recall`);
+    check("recalling a held cart returns its lines", r.status === 200 && r.data.payload.items.length === 2, r);
+    r = await cashier.post(`/api/v1/held-sales/${heldA.id}/recall`);
+    check("a held cart can be picked up only once", r.status === 404, r);
+    check("recalling a held cart moves no stock either", (await stockOf(cashier, "DR-001")) === espressoBeforeHold);
+    r = await cashier.post("/api/v1/held-sales", { items: [{ productId: croissant.id, quantity: 1 }] });
+    const heldB = r.data;
+    r = await cashier.req("DELETE", `/api/v1/held-sales/${heldB.id}`);
+    check("a held cart can be discarded", r.status === 200, r);
+    r = await cashier.req("DELETE", `/api/v1/held-sales/${heldB.id}`);
+    check("a discarded cart is gone", r.status === 404, r);
+
+    // Quotes: priced like a sale, numbered per branch, no stock moved until they are paid.
+    const espressoBeforeQuote = await stockOf(cashier, "DR-001");
+    const expectQ1 = [lineTotalsOf(espresso, 3, 0), lineTotalsOf(croissant, 2, 100)];
+    const q1Grand = expectQ1.reduce((s, l) => s + l.total, 0);
+    r = await cashier.post("/api/v1/quotes", {
+      items: [{ productId: espresso.id, quantity: 3, discount: 0 }, { productId: croissant.id, quantity: 2, discount: 100 }],
+      notes: "Office order, invoice on delivery",
+    });
+    check("a quote is priced and numbered", r.status === 201 && /^QT-.+-\d{6}$/.test(r.data?.number ?? ""), r);
+    const q1 = r.data;
+    check("quote totals match the till's own pricing", q1?.grandTotal === q1Grand && q1?.subtotal === expectQ1.reduce((s, l) => s + l.net, 0), { expected: q1Grand, got: q1?.grandTotal });
+    check("creating a quote moves no stock", (await stockOf(cashier, "DR-001")) === espressoBeforeQuote);
+    r = await cashier.get(`/api/v1/quotes/${q1.id}`);
+    check("a quote reads back with its lines and status OPEN", r.status === 200 && r.data.lines.length === 2 && r.data.status === "OPEN", r);
+
+    const customer = (await cashier.get("/api/v1/customers")).data?.find((c) => !c.isArchived);
+    r = await cashier.post("/api/v1/quotes", {
+      items: [{ productId: espresso.id, quantity: 1 }],
+      cartDiscount: 100,
+      customerId: customer?.id ?? null,
+    });
+    check("a cart discount comes off a quote", r.status === 201 && r.data.discountTotal === 100 && r.data.grandTotal === lineTotalsOf(espresso, 1, 100).total, r);
+    const q2 = r.data;
+
+    // Paying a quote: the server sells what was quoted, whatever cart the till sends.
+    r = await cashier.post("/api/v1/sales", {
+      clientSaleUuid: randomUUID(),
+      shiftId: currentShift.id,
+      items: [{ productId: espresso.id, quantity: 99 }],
+      payments: [{ method: "CARD", amount: q1Grand }],
+      quoteId: q1.id,
+    });
+    check("a quote is sold as offered, whatever cart the till sends", r.status === 201 && r.data.grandTotal === q1Grand && r.data.items.length === 2, r);
+    const q1Sale = r.data;
+    check("selling the quote takes out exactly the quoted stock", (await stockOf(cashier, "DR-001")) === espressoBeforeQuote - 3);
+    r = await cashier.get(`/api/v1/quotes/${q1.id}`);
+    check("the quote is marked converted to that sale", r.data?.status === "CONVERTED" && r.data?.convertedSaleId === q1Sale.id, r.data);
+    r = await cashier.post("/api/v1/sales", {
+      clientSaleUuid: randomUUID(),
+      shiftId: currentShift.id,
+      items: [{ productId: espresso.id, quantity: 1 }],
+      payments: [{ method: "CARD", amount: 1 }],
+      quoteId: q1.id,
+    });
+    check("a converted quote cannot be sold twice", r.status === 409, r);
+    r = await cashier.post(`/api/v1/quotes/${q1.id}/cancel`);
+    check("a converted quote cannot be cancelled", r.status === 409, r);
+
+    r = await cashier.post("/api/v1/sales", {
+      clientSaleUuid: randomUUID(),
+      shiftId: currentShift.id,
+      items: [{ productId: espresso.id, quantity: 1 }],
+      payments: [{ method: "CARD", amount: q2.grandTotal }],
+      quoteId: q2.id,
+    });
+    check("the quote's customer is carried onto the sale", r.status === 201 && r.data.customerId === (customer?.id ?? null) && r.data.grandTotal === q2.grandTotal, r);
+
+    r = await cashier.post("/api/v1/quotes", { items: [{ productId: croissant.id, quantity: 1 }] });
+    const q3 = r.data;
+    r = await cashier.post(`/api/v1/quotes/${q3.id}/cancel`);
+    check("an open quote can be cancelled", r.status === 200 && r.data.status === "CANCELLED", r);
+    r = await cashier.post(`/api/v1/quotes/${q3.id}/cancel`);
+    check("a cancelled quote cannot be cancelled again", r.status === 409, r);
+    r = await cashier.post("/api/v1/sales", {
+      clientSaleUuid: randomUUID(),
+      shiftId: currentShift.id,
+      items: [{ productId: croissant.id, quantity: 1 }],
+      payments: [{ method: "CARD", amount: 999999 }],
+      quoteId: q3.id,
+    });
+    check("a cancelled quote cannot be sold", r.status === 409, r);
+
+    // Offline sales cannot complete a quote: the quote needs the server's stock and numbering.
+    r = await cashier.post("/api/v1/quotes", { items: [{ productId: espresso.id, quantity: 1 }] });
+    const q4 = r.data;
+    r = await cashier.post("/api/v1/pos/sync", {
+      sales: [{
+        clientSaleUuid: randomUUID(),
+        items: [{ productId: espresso.id, quantity: 1 }],
+        payments: [{ method: "CARD", amount: 1 }],
+        quoteId: q4.id,
+        offlineCreatedAt: new Date().toISOString(),
+      }],
+    });
+    check("an offline sale cannot complete a quote", r.status === 200 && r.data.results[0].status === "failed", r);
+    r = await cashier.get(`/api/v1/quotes/${q4.id}`);
+    check("the quote stays open after the refused offline sale", r.data?.status === "OPEN", r.data);
+
+    // Invoices: numbered on first print, the same number after that, and never for voided sales.
+    r = await cashier.post(`/api/v1/sales/${q1Sale.id}/invoice`);
+    check("a completed sale gets an invoice number", r.status === 200 && /^INV-.+-\d{6}$/.test(r.data?.invoiceNumber ?? ""), r);
+    const invoiceNo = r.data.invoiceNumber;
+    check("the invoice lists the sold lines and the total", r.data.items.length === 2 && r.data.grandTotal === q1Grand, r.data);
+    r = await cashier.post(`/api/v1/sales/${q1Sale.id}/invoice`);
+    check("printing the invoice again shows the same number", r.status === 200 && r.data.invoiceNumber === invoiceNo, r);
+    r = await cashier.get(`/api/v1/sales/${q1Sale.id}`);
+    check("the invoice number is kept on the sale", r.data?.invoiceNumber === invoiceNo, r.data);
+    r = await cashier.post("/api/v1/sales", {
+      clientSaleUuid: randomUUID(),
+      shiftId: currentShift.id,
+      items: [{ productId: espresso.id, quantity: 1 }],
+      payments: [{ method: "CARD", amount: lineTotalsOf(espresso, 1).total }],
+    });
+    const secondSale = r.data;
+    r = await cashier.post(`/api/v1/sales/${secondSale.id}/invoice`);
+    check("the next invoice takes the next number", r.status === 200 && seqOf(r.data.invoiceNumber) === seqOf(invoiceNo) + 1, { invoiceNo, got: r.data?.invoiceNumber });
+    r = await cashier.post("/api/v1/sales", {
+      clientSaleUuid: randomUUID(),
+      shiftId: currentShift.id,
+      items: [{ productId: croissant.id, quantity: 1 }],
+      payments: [{ method: "CARD", amount: lineTotalsOf(croissant, 1).total }],
+    });
+    const voidable = r.data;
+    // Only a manager or admin can void, so the admin session does it.
+    r = await admin.post(`/api/v1/sales/${voidable.id}/void`, { reason: "Rang up twice" });
+    check("a sale can be voided within its shift", r.status === 200 && r.data.status === "VOIDED", r);
+    r = await cashier.post(`/api/v1/sales/${voidable.id}/invoice`);
+    check("a voided sale cannot be invoiced", r.status === 409, r);
+
+    // Expenses: managers and admins record them, only admins delete, and cashiers see none of it.
+    const today = new Date().toISOString().slice(0, 10);
+    r = await admin.post("/api/v1/expenses", { category: "Repairs", description: "Coffee machine service", amount: 4500, taxAmount: 500, paidBy: "CARD", expenseDate: today });
+    check("an admin records an expense with its tax part", r.status === 201 && r.data.amount === 4500 && r.data.taxAmount === 500, r);
+    const expense = r.data;
+    r = await admin.post("/api/v1/expenses", { category: "Repairs", amount: 1000, taxAmount: 2000, paidBy: "CASH" });
+    check("the tax part cannot be more than the amount", r.status === 422, r);
+    r = await cashier.post("/api/v1/expenses", { category: "Snacks", amount: 300, paidBy: "CASH" });
+    check("cashiers cannot record expenses", r.status === 403, r);
+    r = await admin.get(`/api/v1/expenses?from=${today}&to=${today}`);
+    check(
+      "the day's spending totals include the tax split out",
+      r.status === 200 && r.data.total >= 4500 && r.data.taxTotal >= 500 && r.data.byCategory.some((c) => c.category === "Repairs" && c.amount >= 4500),
+      r.data,
+    );
+    r = await cashier.get(`/api/v1/expenses?from=${today}&to=${today}`);
+    check("cashiers cannot read the expense book", r.status === 403, r);
+    r = await admin.get("/api/v1/expenses?from=2026-13");
+    check("a malformed date is refused", r.status === 422, r);
+    r = await cashier.req("DELETE", `/api/v1/expenses/${expense.id}`);
+    check("cashiers cannot delete an expense", r.status === 403, r);
+    r = await admin.req("DELETE", `/api/v1/expenses/${expense.id}`);
+    check("an admin can delete a mistaken expense", r.status === 200, r);
+    r = await admin.req("DELETE", `/api/v1/expenses/${expense.id}`);
+    check("a deleted expense is gone", r.status === 404, r);
+  }
+
   section("PIN lockout: wrong PINs are throttled");
   let lastStatus = 0;
   for (let i = 0; i < 10; i++) {

@@ -18,6 +18,8 @@ import { Modal } from "./Modal";
 import { Receipt, type ReceiptData } from "./Receipt";
 import { EmailReceipt } from "./EmailReceipt";
 import { BRAND_FONTS, type BrandFontKey, type ReceiptFontKey } from "../../lib/fonts";
+import { DocumentView, type DocumentData } from "../documents/DocumentView";
+import { invoiceToDocument, quoteToDocument, type InvoiceResponse, type QuoteResponse } from "../documents/mappers";
 
 type Shift = { id: string; openingFloat: number };
 type Me = { id: string; name: string; role: "ADMIN" | "MANAGER" | "CASHIER" };
@@ -27,7 +29,17 @@ type Business = {
   receiptPaperWidth: number; receiptAutoPrint: boolean;
 };
 type Customer = { id: string; name: string; creditLimit: number; creditBalance: number };
-type HeldCart = { id: string; lines: CartLine[]; cartDiscount: number };
+// A cart parked on the server (POST /api/v1/held-sales). Prices are read again when it is recalled.
+type HeldCart = {
+  id: string;
+  label: string | null;
+  createdAt: string;
+  createdBy: { name: string } | null;
+  payload: { items: { productId: string; quantity: number; discount: number }[]; cartDiscount: number };
+};
+type QuoteRow = QuoteResponse & { id: string; status: "OPEN" | "CONVERTED" | "CANCELLED" };
+type LoadedQuote = { id: string; number: string };
+type ModalName = "pay" | "shift" | "close" | "discount" | "switch" | "held" | "cash" | "xreport" | "quote" | "quotes";
 
 export function PosTerminal() {
   const db = getDb();
@@ -43,8 +55,15 @@ export function PosTerminal() {
   const [lines, setLines] = useState<CartLine[]>([]);
   const [cartDiscount, setCartDiscount] = useState(0);
   const [held, setHeld] = useState<HeldCart[]>([]);
+  const [quotes, setQuotes] = useState<QuoteRow[]>([]);
+  // Set while a quote is in the cart. The server sells a quote as offered, so the cart cannot be edited then.
+  const [loadedQuote, setLoadedQuote] = useState<LoadedQuote | null>(null);
+  const [quoteCustomerId, setQuoteCustomerId] = useState("");
+  const [quoteNotes, setQuoteNotes] = useState("");
+  // A printable invoice or quote, shown in its own modal.
+  const [doc, setDoc] = useState<DocumentData | null>(null);
   const [query, setQuery] = useState("");
-  const [modal, setModal] = useState<null | "pay" | "shift" | "close" | "discount" | "switch" | "held" | "cash" | "xreport">(null);
+  const [modal, setModal] = useState<null | ModalName>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const [receipt, setReceipt] = useState<ReceiptData | null>(null);
@@ -58,6 +77,11 @@ export function PosTerminal() {
   const flash = useCallback((kind: "ok" | "err", text: string) => {
     setNotice({ kind, text });
     setTimeout(() => setNotice(null), 3500);
+  }, []);
+
+  // Held carts live on the server, so any till can pick them up. They are reloaded while online only.
+  const refreshHeld = useCallback(async () => {
+    setHeld(await api<HeldCart[]>("/api/v1/held-sales"));
   }, []);
 
   // Load reference data. Online: fetch and cache to IndexedDB. Offline: read the cache.
@@ -95,6 +119,7 @@ export function PosTerminal() {
       } else {
         setCustomers(((await db.meta.get("customers"))?.value as Customer[] | undefined) ?? []);
       }
+      await refreshHeld().catch(() => null);
     } catch (err) {
       if (!(err instanceof NetworkError) && !(err instanceof ApiClientError)) throw err;
       setProducts(await db.products.toArray());
@@ -106,7 +131,7 @@ export function PosTerminal() {
       setOfflineSwitchReady(Boolean(cachedRoster?.enabled && cachedRoster.cashiers.length > 0));
       setOfflineCashierState(await getOfflineCashier());
     }
-  }, [db]);
+  }, [db, refreshHeld]);
 
   // Initial load, plus a reload and queue flush each time the connection comes back.
   useEffect(() => {
@@ -129,7 +154,11 @@ export function PosTerminal() {
     const onKey = (e: KeyboardEvent) => {
       if (modal) return;
       if (e.key === "F2") { e.preventDefault(); searchRef.current?.focus(); }
-      if (e.key === "F4") { e.preventDefault(); setModal("discount"); }
+      if (e.key === "F4") {
+        e.preventDefault();
+        if (loadedQuote) flash("err", "A quote is sold at its quoted prices, so no discount can be added");
+        else setModal("discount");
+      }
       if (e.key === "F8") { e.preventDefault(); holdCart(); }
       if (e.key === "F12") { e.preventDefault(); startPay(); }
     };
@@ -146,10 +175,11 @@ export function PosTerminal() {
   }, [products, query]);
 
   function addProduct(p: CachedProduct) {
+    if (loadedQuote) return flash("err", "Clear the quote before adding items");
     setLines((prev) => {
       const idx = prev.findIndex((l) => l.productId === p.id);
       if (idx >= 0) return prev.map((l, i) => (i === idx ? { ...l, quantity: l.quantity + 1 } : l));
-      return [...prev, { productId: p.id, sku: p.sku, name: p.name, unitPrice: p.sellingPrice, taxRate: p.taxRate, quantity: 1, discount: 0 }];
+      return [...prev, { productId: p.id, sku: p.sku, name: p.name, unitPrice: p.sellingPrice, taxRate: Number(p.taxRate), quantity: 1, discount: 0 }];
     });
     setQuery("");
   }
@@ -164,28 +194,162 @@ export function PosTerminal() {
   }
 
   function setQty(productId: string, qty: number) {
+    if (loadedQuote) return;
     setLines((prev) => (qty <= 0 ? prev.filter((l) => l.productId !== productId) : prev.map((l) => (l.productId === productId ? { ...l, quantity: qty } : l))));
+  }
+
+  function clearOrder() {
+    setLines([]);
+    setCartDiscount(0);
+    setLoadedQuote(null);
   }
 
   const totals = useMemo(() => computeTotals(lines, cartDiscount), [lines, cartDiscount]);
 
-  function holdCart() {
+  async function holdCart() {
     if (lines.length === 0) return;
-    setHeld((h) => [...h, { id: crypto.randomUUID(), lines, cartDiscount }]);
-    setLines([]);
-    setCartDiscount(0);
-    flash("ok", "Cart held");
+    if (!online) return flash("err", "Holding a cart needs a connection");
+    if (loadedQuote) return flash("err", "Clear the quote before holding this order");
+    try {
+      await api("/api/v1/held-sales", {
+        body: { items: lines.map((l) => ({ productId: l.productId, quantity: l.quantity, discount: l.discount })), cartDiscount },
+      });
+      setLines([]);
+      setCartDiscount(0);
+      await refreshHeld();
+      flash("ok", "Cart held");
+    } catch (err) {
+      flash("err", err instanceof Error ? err.message : "Could not hold this cart");
+    }
   }
 
-  function resumeHeld(h: HeldCart) {
-    setHeld((list) => list.filter((x) => x.id !== h.id));
-    setLines(h.lines);
-    setCartDiscount(h.cartDiscount);
+  function openHeld() {
+    setModal("held");
+    refreshHeld().catch(() => flash("err", "Could not load held carts"));
+  }
+
+  // Taking a cart back removes it from the server, so two tills cannot both sell it.
+  async function recallHeld(h: HeldCart) {
+    if (lines.length > 0 || loadedQuote) return flash("err", "Finish or hold the current order before recalling another cart");
+    if (h.payload.items.some((i) => !products.some((p) => p.id === i.productId))) {
+      return flash("err", "A product in this cart is no longer available. The cart stays held.");
+    }
+    try {
+      await api(`/api/v1/held-sales/${h.id}/recall`, { method: "POST" });
+    } catch (err) {
+      flash("err", err instanceof Error ? err.message : "Could not recall this cart");
+      await refreshHeld().catch(() => null);
+      return;
+    }
+    setLines(
+      h.payload.items.map((i) => {
+        const p = products.find((x) => x.id === i.productId)!;
+        return { productId: p.id, sku: p.sku, name: p.name, unitPrice: p.sellingPrice, taxRate: Number(p.taxRate), quantity: i.quantity, discount: i.discount };
+      }),
+    );
+    setCartDiscount(h.payload.cartDiscount);
     setModal(null);
+    await refreshHeld().catch(() => null);
+  }
+
+  async function discardHeld(h: HeldCart) {
+    if (!window.confirm("Discard this held cart? It cannot be recovered.")) return;
+    try {
+      await api(`/api/v1/held-sales/${h.id}`, { method: "DELETE" });
+      await refreshHeld();
+      flash("ok", "Held cart discarded");
+    } catch (err) {
+      flash("err", err instanceof Error ? err.message : "Could not discard this cart");
+    }
+  }
+
+  async function openQuotes() {
+    setModal("quotes");
+    try {
+      setQuotes(await api<QuoteRow[]>("/api/v1/quotes"));
+    } catch (err) {
+      flash("err", err instanceof Error ? err.message : "Could not load quotes");
+    }
+  }
+
+  async function saveQuote() {
+    if (!business) return;
+    if (lines.length === 0) return flash("err", "Add items before saving a quote");
+    setBusy(true);
+    try {
+      const q = await api<QuoteRow>("/api/v1/quotes", {
+        body: {
+          items: lines.map((l) => ({ productId: l.productId, quantity: l.quantity, discount: l.discount })),
+          cartDiscount,
+          customerId: quoteCustomerId || null,
+          notes: quoteNotes.trim() || null,
+        },
+      });
+      setDoc(quoteToDocument(q, business.name, business.logoUrl, business.branches?.[0]?.name ?? null, business.currencySymbol));
+      clearOrder();
+      setQuoteCustomerId("");
+      setQuoteNotes("");
+      setModal(null);
+      flash("ok", `Quote ${q.number} saved`);
+    } catch (err) {
+      flash("err", err instanceof Error ? err.message : "Could not save the quote");
+    }
+    setBusy(false);
+  }
+
+  // Puts an open quote into the cart at its quoted prices. Its stock is not moved until it is paid.
+  function loadQuote(q: QuoteRow) {
+    if (lines.length > 0) return flash("err", "Clear or hold the current order before loading a quote");
+    if (!online) return flash("err", "Quotes can only be sold while online");
+    const cart: CartLine[] = [];
+    for (const l of q.lines) {
+      const p = products.find((x) => x.id === l.productId);
+      if (!p) return flash("err", `${l.productName} is no longer available`);
+      cart.push({
+        productId: p.id, sku: p.sku, name: p.name, unitPrice: l.unitPrice, taxRate: Number(p.taxRate),
+        quantity: l.quantity, discount: l.discountAmount,
+      });
+    }
+    setLines(cart);
+    setCartDiscount(0);
+    setLoadedQuote({ id: q.id, number: q.number });
+    setModal(null);
+    flash("ok", `Quote ${q.number} loaded at its quoted prices`);
+  }
+
+  async function cancelQuote(q: QuoteRow) {
+    if (!window.confirm(`Cancel quote ${q.number}? It cannot be sold afterwards.`)) return;
+    try {
+      await api(`/api/v1/quotes/${q.id}/cancel`, { method: "POST" });
+      if (loadedQuote?.id === q.id) clearOrder();
+      setQuotes(await api<QuoteRow[]>("/api/v1/quotes"));
+      flash("ok", `Quote ${q.number} cancelled`);
+    } catch (err) {
+      flash("err", err instanceof Error ? err.message : "Could not cancel the quote");
+    }
+  }
+
+  function viewQuote(q: QuoteRow) {
+    if (!business) return;
+    setDoc(quoteToDocument(q, business.name, business.logoUrl, business.branches?.[0]?.name ?? null, business.currencySymbol));
+    setModal(null);
+  }
+
+  // The first print gives the sale its invoice number. Later prints show the same number.
+  async function printInvoice(saleId: string) {
+    if (!business) return;
+    try {
+      const inv = await api<InvoiceResponse>(`/api/v1/sales/${saleId}/invoice`, { method: "POST" });
+      setReceipt(null);
+      setDoc(invoiceToDocument(inv, business.name, business.logoUrl, business.currencySymbol));
+    } catch (err) {
+      flash("err", err instanceof Error ? err.message : "Could not create the invoice");
+    }
   }
 
   function startPay() {
     if (lines.length === 0) return flash("err", "Cart is empty");
+    if (loadedQuote && !online) return flash("err", "A quote can only be paid while online");
     if (!shift) return setModal("shift");
     setModal("pay");
   }
@@ -201,6 +365,7 @@ export function PosTerminal() {
       items: lines.map((l) => ({ productId: l.productId, quantity: l.quantity, unitPrice: l.unitPrice, discount: l.discount })),
       payments,
       cartDiscount,
+      quoteId: loadedQuote?.id ?? null,
     };
     const { change } = applyPayments(totals.total, payments);
     const baseReceipt = {
@@ -262,8 +427,7 @@ export function PosTerminal() {
       }
     }
     setModal(null);
-    setLines([]);
-    setCartDiscount(0);
+    clearOrder();
     setBusy(false);
   }
 
@@ -306,7 +470,22 @@ export function PosTerminal() {
         </div>
         <div className="flex items-center gap-2 text-sm">
           <span className="hidden sm:inline">{offlineCashier ? `${offlineCashier.name} (offline)` : me?.name}</span>
-          <button onClick={() => setModal("held")} className="rounded bg-white/15 px-3 py-1.5">Held ({held.length})</button>
+          <button
+            onClick={openHeld}
+            disabled={!online}
+            title={online ? undefined : "Needs a connection"}
+            className="rounded bg-white/15 px-3 py-1.5 disabled:opacity-40"
+          >
+            Held ({held.length})
+          </button>
+          <button
+            onClick={openQuotes}
+            disabled={!online}
+            title={online ? undefined : "Needs a connection"}
+            className="rounded bg-white/15 px-3 py-1.5 disabled:opacity-40"
+          >
+            Quotes
+          </button>
           <button onClick={() => setModal("switch")} disabled={!online && !offlineSwitchReady} className="rounded bg-white/15 px-3 py-1.5 disabled:opacity-40">Switch cashier</button>
           {shift ? (
             <>
@@ -345,6 +524,12 @@ export function PosTerminal() {
             <span className="text-sm font-semibold text-slate-500">Current order</span>
             <span className="text-xs text-slate-400">F2 search · F4 discount · F8 hold · F12 pay</span>
           </div>
+          {loadedQuote && (
+            <div className="flex items-center justify-between gap-3 bg-amber-50 px-4 py-2 text-sm text-amber-900">
+              <span>Quote {loadedQuote.number} · sold at its quoted prices</span>
+              <button onClick={clearOrder} className="rounded bg-white px-2 py-1 font-semibold">Clear</button>
+            </div>
+          )}
           <div className="min-h-0 flex-1 overflow-y-auto">
             {lines.length === 0 && <p className="p-6 text-center text-slate-400">Scan or tap a product to start an order.</p>}
             {totals.rows.map(({ line, total }) => (
@@ -354,9 +539,9 @@ export function PosTerminal() {
                   <div className="text-xs text-slate-500">{formatMoney(line.unitPrice, business?.currencySymbol)} each</div>
                 </div>
                 <div className="flex items-center gap-2">
-                  <button onClick={() => setQty(line.productId, line.quantity - 1)} className="h-9 w-9 rounded-lg bg-slate-100 text-lg font-bold" aria-label="Decrease">−</button>
+                  <button onClick={() => setQty(line.productId, line.quantity - 1)} disabled={Boolean(loadedQuote)} className="h-9 w-9 rounded-lg bg-slate-100 text-lg font-bold disabled:opacity-40" aria-label="Decrease">−</button>
                   <span className="w-8 text-center font-semibold">{line.quantity}</span>
-                  <button onClick={() => setQty(line.productId, line.quantity + 1)} className="h-9 w-9 rounded-lg bg-slate-100 text-lg font-bold" aria-label="Increase">+</button>
+                  <button onClick={() => setQty(line.productId, line.quantity + 1)} disabled={Boolean(loadedQuote)} className="h-9 w-9 rounded-lg bg-slate-100 text-lg font-bold disabled:opacity-40" aria-label="Increase">+</button>
                 </div>
                 <div className="w-20 text-right font-semibold">{formatMoney(total, business?.currencySymbol)}</div>
               </div>
@@ -371,9 +556,24 @@ export function PosTerminal() {
               <span className="text-base">TOTAL</span>
               <span>{formatMoney(totals.total, business?.currencySymbol)}</span>
             </div>
-            <div className="grid grid-cols-3 gap-2 pt-3">
-              <button onClick={() => setLines([])} className="rounded-lg border border-slate-300 py-2.5 font-semibold">Cancel</button>
-              <button onClick={holdCart} className="rounded-lg border border-slate-300 py-2.5 font-semibold">Hold</button>
+            <div className="grid grid-cols-4 gap-2 pt-3">
+              <button onClick={clearOrder} className="rounded-lg border border-slate-300 py-2.5 font-semibold">Cancel</button>
+              <button
+                onClick={holdCart}
+                disabled={!online || lines.length === 0 || Boolean(loadedQuote)}
+                title={online ? undefined : "Needs a connection"}
+                className="rounded-lg border border-slate-300 py-2.5 font-semibold disabled:opacity-40"
+              >
+                Hold
+              </button>
+              <button
+                onClick={() => setModal("quote")}
+                disabled={!online || lines.length === 0 || Boolean(loadedQuote)}
+                title={online ? undefined : "Needs a connection"}
+                className="rounded-lg border border-slate-300 py-2.5 font-semibold disabled:opacity-40"
+              >
+                Quote
+              </button>
               <button onClick={startPay} disabled={lines.length === 0} className="rounded-lg bg-[var(--brand)] py-2.5 font-bold text-white disabled:opacity-40">PAY</button>
             </div>
           </div>
@@ -433,14 +633,71 @@ export function PosTerminal() {
       )}
       {modal === "held" && (
         <Modal title="Held carts" onClose={() => setModal(null)}>
+          {!online && <p className="mb-2 text-xs text-slate-500">Held carts are kept on the server. Reconnect to resume or discard them.</p>}
           {held.length === 0 && <p className="text-slate-500">No held carts.</p>}
-          <ul className="space-y-2">
+          <ul className="max-h-[60vh] space-y-2 overflow-y-auto">
             {held.map((h) => (
-              <li key={h.id}>
-                <button onClick={() => resumeHeld(h)} className="flex w-full justify-between rounded-lg border border-slate-200 px-4 py-3 text-left hover:bg-slate-50">
-                  <span>{h.lines.reduce((s, l) => s + l.quantity, 0)} items</span>
+              <li key={h.id} className="flex items-center gap-2">
+                <button
+                  onClick={() => recallHeld(h)}
+                  disabled={!online}
+                  className="flex min-w-0 flex-1 justify-between gap-3 rounded-lg border border-slate-200 px-4 py-3 text-left hover:bg-slate-50 disabled:opacity-40"
+                >
+                  <span className="min-w-0 truncate">
+                    {h.label ?? "Held cart"} · {h.payload.items.reduce((s, i) => s + i.quantity, 0)} item(s)
+                    <span className="block text-xs text-slate-500">{h.createdBy?.name ?? "Till"} · {new Date(h.createdAt).toLocaleTimeString()}</span>
+                  </span>
                   <span className="font-semibold">Resume</span>
                 </button>
+                <button onClick={() => discardHeld(h)} disabled={!online} className="rounded-lg border border-red-200 px-3 py-3 text-sm font-semibold text-red-700 disabled:opacity-40">Discard</button>
+              </li>
+            ))}
+          </ul>
+        </Modal>
+      )}
+      {modal === "quote" && (
+        <Modal title="Save as quote" onClose={() => setModal(null)}>
+          <p className="mb-3 text-sm text-slate-500">A quote holds these prices and does not move stock. It is sold later from the Quotes list.</p>
+          <label className="mb-3 block text-sm">
+            <span className="mb-1 block font-medium">Customer (optional)</span>
+            <select value={quoteCustomerId} onChange={(e) => setQuoteCustomerId(e.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2">
+              <option value="">Walk-in</option>
+              {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          </label>
+          <label className="mb-1 block text-sm">
+            <span className="mb-1 block font-medium">Notes (optional)</span>
+            <textarea value={quoteNotes} onChange={(e) => setQuoteNotes(e.target.value)} maxLength={500} rows={3} className="w-full rounded-lg border border-slate-300 px-3 py-2" />
+          </label>
+          <button onClick={saveQuote} disabled={busy} className="mt-4 w-full rounded-lg bg-[var(--brand)] py-2.5 font-semibold text-white disabled:opacity-40">Save quote</button>
+        </Modal>
+      )}
+      {modal === "quotes" && (
+        <Modal title="Quotes" wide onClose={() => setModal(null)}>
+          {quotes.length === 0 && <p className="text-slate-500">No quotes yet.</p>}
+          <ul className="max-h-[60vh] space-y-2 overflow-y-auto">
+            {quotes.map((q) => (
+              <li key={q.id} className="rounded-lg border border-slate-200 p-3">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="font-semibold">
+                      {q.number} <span className="ml-2 rounded bg-slate-100 px-2 py-0.5 text-xs font-medium">{q.status}</span>
+                    </div>
+                    <div className="truncate text-xs text-slate-500">
+                      {new Date(q.createdAt).toLocaleString()} · {q.customer?.name ?? "Walk-in"} · {q.lines.length} line(s)
+                    </div>
+                  </div>
+                  <div className="font-semibold">{formatMoney(q.grandTotal, business?.currencySymbol)}</div>
+                </div>
+                <div className="mt-2 flex flex-wrap gap-2 text-sm">
+                  <button onClick={() => viewQuote(q)} className="rounded-lg border border-slate-300 px-3 py-1.5">View / print</button>
+                  {q.status === "OPEN" && (
+                    <button onClick={() => loadQuote(q)} disabled={!online} className="rounded-lg bg-[var(--brand)] px-3 py-1.5 font-semibold text-white disabled:opacity-40">Load to sell</button>
+                  )}
+                  {q.status === "OPEN" && (
+                    <button onClick={() => cancelQuote(q)} disabled={!online} className="rounded-lg border border-red-200 px-3 py-1.5 font-semibold text-red-700 disabled:opacity-40">Cancel quote</button>
+                  )}
+                </div>
               </li>
             ))}
           </ul>
@@ -465,7 +722,26 @@ export function PosTerminal() {
           {receipt.saleId && <EmailReceipt saleId={receipt.saleId} />}
           <div className="mt-4 flex gap-2">
             <button onClick={() => window.print()} className="flex-1 rounded-lg bg-slate-800 py-2.5 font-semibold text-white">Print receipt</button>
+            {receipt.saleId && (
+              <button
+                onClick={() => printInvoice(receipt.saleId!)}
+                disabled={!online}
+                title={online ? undefined : "Needs a connection"}
+                className="flex-1 rounded-lg border border-slate-300 py-2.5 font-semibold disabled:opacity-40"
+              >
+                Print invoice
+              </button>
+            )}
             <button onClick={() => setReceipt(null)} className="flex-1 rounded-lg bg-[var(--brand)] py-2.5 font-semibold text-white">New sale</button>
+          </div>
+        </Modal>
+      )}
+      {doc && (
+        <Modal title={doc.kind === "INVOICE" ? "Invoice" : "Quote"} wide onClose={() => setDoc(null)}>
+          <div className="max-h-[65vh] overflow-y-auto"><DocumentView doc={doc} /></div>
+          <div className="mt-4 flex gap-2">
+            <button onClick={() => window.print()} className="flex-1 rounded-lg bg-slate-800 py-2.5 font-semibold text-white">Print</button>
+            <button onClick={() => setDoc(null)} className="flex-1 rounded-lg bg-[var(--brand)] py-2.5 font-semibold text-white">Close</button>
           </div>
         </Modal>
       )}

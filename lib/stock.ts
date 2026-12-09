@@ -65,13 +65,25 @@ export async function moveStock(
   });
 }
 
-// Next document number for a branch: PO-MAIN-000001 for purchase orders, TR-MAIN-000001 for transfers.
+// Next document number for a branch: PO-MAIN-000001 for purchase orders, TR-MAIN-000001 for transfers,
+// QT-MAIN-000001 for quotes and INV-MAIN-000001 for invoices.
 // The counter is bumped in the same statement that reads it, so two documents cannot share a number.
-export async function nextBranchNumber(tx: Tx, branchId: string, kind: "PO" | "TR"): Promise<string> {
-  const rows =
-    kind === "PO"
-      ? await tx.$queryRaw<{ seq: number }[]>`UPDATE "branches" SET "purchase_order_seq" = "purchase_order_seq" + 1 WHERE "id" = ${branchId} RETURNING "purchase_order_seq" AS seq`
-      : await tx.$queryRaw<{ seq: number }[]>`UPDATE "branches" SET "transfer_seq" = "transfer_seq" + 1 WHERE "id" = ${branchId} RETURNING "transfer_seq" AS seq`;
+export async function nextBranchNumber(tx: Tx, branchId: string, kind: "PO" | "TR" | "QT" | "INV"): Promise<string> {
+  let rows: { seq: number }[];
+  switch (kind) {
+    case "PO":
+      rows = await tx.$queryRaw<{ seq: number }[]>`UPDATE "branches" SET "purchase_order_seq" = "purchase_order_seq" + 1 WHERE "id" = ${branchId} RETURNING "purchase_order_seq" AS seq`;
+      break;
+    case "TR":
+      rows = await tx.$queryRaw<{ seq: number }[]>`UPDATE "branches" SET "transfer_seq" = "transfer_seq" + 1 WHERE "id" = ${branchId} RETURNING "transfer_seq" AS seq`;
+      break;
+    case "QT":
+      rows = await tx.$queryRaw<{ seq: number }[]>`UPDATE "branches" SET "quote_seq" = "quote_seq" + 1 WHERE "id" = ${branchId} RETURNING "quote_seq" AS seq`;
+      break;
+    case "INV":
+      rows = await tx.$queryRaw<{ seq: number }[]>`UPDATE "branches" SET "invoice_seq" = "invoice_seq" + 1 WHERE "id" = ${branchId} RETURNING "invoice_seq" AS seq`;
+      break;
+  }
   const branch = await tx.branch.findUniqueOrThrow({ where: { id: branchId }, select: { code: true } });
   return `${kind}-${branch.code}-${String(Number(rows[0].seq)).padStart(6, "0")}`;
 }

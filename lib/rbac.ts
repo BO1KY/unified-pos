@@ -13,4 +13,6 @@ export const can = {
   manageCustomers: (role: Role) => role !== "CASHIER",
   // Cashiers take cash at the till, including money received on a customer account.
   takeAccountPayments: (_role: Role) => true,
+  // Managers log what the shop spends. Only admins remove an expense again.
+  recordExpenses: (role: Role) => role !== "CASHIER",
 } as const;

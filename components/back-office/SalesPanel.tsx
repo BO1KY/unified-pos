@@ -6,6 +6,8 @@ import { Card, Table, input, btn, btnGhost, money, useAction, ymd } from "./shar
 import { Receipt, type ReceiptData } from "../pos/Receipt";
 import { Modal } from "../pos/Modal";
 import type { ReceiptFontKey } from "../../lib/fonts";
+import { DocumentView, type DocumentData } from "../documents/DocumentView";
+import { invoiceToDocument, type InvoiceResponse } from "../documents/mappers";
 
 type SaleItemRow = {
   id: string; productName: string; quantity: number; refundedQty: number;
@@ -19,6 +21,7 @@ type SaleRow = {
   items: SaleItemRow[]; payments: { method: string; amountApplied: number }[];
 };
 type SaleDetail = SaleRow & {
+  invoiceNumber: string | null;
   refunds: { id: string; amount: number; method: string; reason: string | null; createdAt: string }[];
 };
 type Business = { name: string; currencySymbol: string; receiptHeader: string | null; receiptFooter: string | null; logoUrl: string | null; receiptFont: ReceiptFontKey; receiptPaperWidth: number; receiptAutoPrint: boolean };
@@ -31,6 +34,7 @@ export function SalesPanel({ role }: { role: Role }) {
   const [business, setBusiness] = useState<Business | null>(null);
   const [selected, setSelected] = useState<SaleDetail | null>(null);
   const [receipt, setReceipt] = useState<{ data: ReceiptData; note: string } | null>(null);
+  const [doc, setDoc] = useState<DocumentData | null>(null);
   const [refundQty, setRefundQty] = useState<Record<string, number>>({});
   const [reason, setReason] = useState("");
   const [method, setMethod] = useState("CASH");
@@ -124,6 +128,16 @@ export function SalesPanel({ role }: { role: Role }) {
     if (done) setReason("");
   }
 
+  // The first print numbers the invoice (INV-...). Later prints show that same number.
+  async function printInvoice() {
+    if (!selected) return;
+    const inv = await run(() => api<InvoiceResponse>(`/api/v1/sales/${selected.id}/invoice`, { method: "POST" }));
+    if (!inv) return;
+    setDoc(invoiceToDocument(inv, business?.name ?? "", business?.logoUrl ?? null, cur));
+    // Re-read the sale so the invoice number shows on the card. Refund entries are kept.
+    setSelected(await api<SaleDetail>(`/api/v1/sales/${selected.id}`));
+  }
+
   const visible = sales.filter(
     (s) =>
       (!status || s.status === status) &&
@@ -176,6 +190,12 @@ export function SalesPanel({ role }: { role: Role }) {
               Status: <strong>{selected.status}</strong>
               {selected.statusReason ? ` (${selected.statusReason})` : ""} · Refunded {fmt(selected.refundedTotal)} of {fmt(selected.grandTotal)}
             </p>
+            {selected.invoiceNumber && <p className="mb-3 text-sm text-slate-600">Invoice: <strong>{selected.invoiceNumber}</strong></p>}
+            {selected.status === "COMPLETED" && (
+              <button onClick={printInvoice} className={`${btnGhost} mb-3`}>
+                {selected.invoiceNumber ? "Print invoice" : "Create and print invoice"}
+              </button>
+            )}
             <Table
               head={["Item", "Sold", "Refunded", "Return now"]}
               rows={selected.items.map((i) => [
@@ -246,6 +266,12 @@ export function SalesPanel({ role }: { role: Role }) {
           <div className="max-h-[60vh] overflow-y-auto">
             <Receipt r={receipt.data} />
           </div>
+          <button onClick={() => window.print()} className={`${btn} mt-4 w-full`}>Print</button>
+        </Modal>
+      )}
+      {doc && (
+        <Modal title={doc.kind === "INVOICE" ? "Invoice" : "Quote"} wide onClose={() => setDoc(null)}>
+          <div className="max-h-[65vh] overflow-y-auto"><DocumentView doc={doc} /></div>
           <button onClick={() => window.print()} className={`${btn} mt-4 w-full`}>Print</button>
         </Modal>
       )}
