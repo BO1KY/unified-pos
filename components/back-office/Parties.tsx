@@ -139,7 +139,7 @@ export function Parties() {
 
   return (
     <div className="space-y-6">
-      {error && <p role="alert" className="rounded bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+      {error && <p role="alert" className="rounded bg-danger/10 p-3 text-sm text-danger">{error}</p>}
       {message && <p role="status" className="rounded bg-green-50 p-3 text-sm text-green-800">{message}</p>}
 
       <div className="grid gap-6 xl:grid-cols-2">
@@ -154,7 +154,7 @@ export function Parties() {
             <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search by name" className={input} aria-label="Search customers" />
             <button className={btnGhost}>Search</button>
           </form>
-          <label className="mb-3 flex items-center gap-2 text-xs text-slate-600">
+          <label className="mb-3 flex items-center gap-2 text-xs text-muted">
             <input
               type="checkbox"
               checked={showArchivedCustomers}
@@ -200,7 +200,7 @@ export function Parties() {
         </Card>
 
         <Card title="Suppliers">
-          <label className="mb-3 flex items-center gap-2 text-xs text-slate-600">
+          <label className="mb-3 flex items-center gap-2 text-xs text-muted">
             <input
               type="checkbox"
               checked={showArchivedSuppliers}
@@ -340,7 +340,7 @@ function CustomerEditModal({ customer, onSaved, onClose }: { customer: Customer;
           Default discount value (e.g. 10 for 10%, or 1.00)
           <input inputMode="decimal" value={form.discountValue} onChange={set("discountValue")} className={`${input} mt-1`} />
         </label>
-        {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
+        {error && <p role="alert" className="text-sm text-danger">{error}</p>}
         <div className="flex justify-end gap-2">
           <button type="button" onClick={onClose} className={btnGhost}>Cancel</button>
           <button className={btn}>Save</button>
@@ -389,7 +389,7 @@ function StatementModal({ customerId, onClose }: { customerId: string; onClose: 
   return (
     <Modal title={st ? `Statement: ${st.name}` : "Statement"} wide onClose={onClose}>
       {!st ? (
-        <p className="text-slate-500">{error || "Loading…"}</p>
+        <p className="text-muted">{error || "Loading…"}</p>
       ) : (
         <div className="max-h-[70vh] space-y-5 overflow-y-auto">
           <div className="grid grid-cols-3 gap-3">
@@ -400,7 +400,7 @@ function StatementModal({ customerId, onClose }: { customerId: string; onClose: 
 
           <div>
             <h3 className="mb-2 font-semibold">Take a payment on account</h3>
-            <form onSubmit={takePayment} className="grid gap-2 rounded-lg bg-slate-50 p-3 sm:grid-cols-4">
+            <form onSubmit={takePayment} className="grid gap-2 rounded-lg bg-card-2 p-3 sm:grid-cols-4">
               <input
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
@@ -417,10 +417,10 @@ function StatementModal({ customerId, onClose }: { customerId: string; onClose: 
               <input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Notes (optional)" className={input} aria-label="Payment notes" />
               <button disabled={!canPay} className={btn}>Record payment</button>
             </form>
-            <p className="mt-2 text-xs text-slate-500">
+            <p className="mt-2 text-xs text-muted">
               Must be more than zero and no more than the {money(owed)} owed. Needs an open shift; cash is counted in that shift&apos;s cash-up.
             </p>
-            {error && <p role="alert" className="mt-2 text-sm text-red-600">{error}</p>}
+            {error && <p role="alert" className="mt-2 text-sm text-danger">{error}</p>}
             {message && <p role="status" className="mt-2 text-sm text-green-700">{message}</p>}
           </div>
 
@@ -479,7 +479,7 @@ function SupplierEditModal({ supplier, onSaved, onClose }: { supplier: Supplier;
         <label className="text-sm">Contact person<input value={form.contact} onChange={set("contact")} className={`${input} mt-1`} /></label>
         <label className="text-sm">Email<input type="email" value={form.email} onChange={set("email")} className={`${input} mt-1`} /></label>
         <label className="text-sm">Tax ID<input value={form.taxId} onChange={set("taxId")} className={`${input} mt-1`} /></label>
-        {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
+        {error && <p role="alert" className="text-sm text-danger">{error}</p>}
         <div className="flex justify-end gap-2">
           <button type="button" onClick={onClose} className={btnGhost}>Cancel</button>
           <button className={btn}>Save</button>

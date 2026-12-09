@@ -506,21 +506,21 @@ export function PosTerminal() {
     : { cls: "bg-amber-100 text-amber-900", text: `Offline Mode - Queued: ${queued}` };
 
   return (
-    <div className="flex h-screen flex-col bg-slate-100" style={{ fontFamily: BRAND_FONTS[(business?.brandFont ?? "system") as BrandFontKey].stack }}>
-      <header className="flex items-center justify-between gap-3 bg-[var(--brand)] px-4 py-3 text-white">
-        <div className="flex items-center gap-3">
+    <div className="flex h-screen flex-col bg-card-2" style={{ fontFamily: BRAND_FONTS[(business?.brandFont ?? "system") as BrandFontKey].stack }}>
+      <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 bg-[var(--brand)] px-3 py-2 text-white sm:px-4 sm:py-3">
+        <div className="flex min-w-0 items-center gap-2 sm:gap-3">
           {business?.logoUrl && <img src={business.logoUrl} alt="" className="h-8 max-w-[120px] object-contain" />}
-          <span className="font-bold">{business?.name ?? "POS"}</span>
+          <span className="min-w-0 truncate font-bold">{business?.name ?? "POS"}</span>
           <span className={`rounded-full px-3 py-1 text-xs font-semibold ${syncBadge.cls}`}>{syncBadge.text}</span>
           {failed > 0 && <span className="rounded-full bg-red-600 px-3 py-1 text-xs font-semibold">Refused: {failed}</span>}
         </div>
-        <div className="flex items-center gap-2 text-sm">
+        <div className="flex max-w-full flex-wrap items-center gap-1.5 text-sm sm:flex-nowrap sm:gap-2 sm:overflow-x-auto [&>*]:shrink-0 [&>*]:whitespace-nowrap">
           <span className="hidden sm:inline">{offlineCashier ? `${offlineCashier.name} (offline)` : me?.name}</span>
           <button
             onClick={openHeld}
             disabled={!online}
             title={online ? undefined : "Needs a connection"}
-            className="rounded bg-white/15 px-3 py-1.5 disabled:opacity-40"
+            className="rounded bg-card/15 px-3 py-1.5 disabled:opacity-40"
           >
             Held ({held.length})
           </button>
@@ -528,18 +528,18 @@ export function PosTerminal() {
             onClick={openQuotes}
             disabled={!online}
             title={online ? undefined : "Needs a connection"}
-            className="rounded bg-white/15 px-3 py-1.5 disabled:opacity-40"
+            className="rounded bg-card/15 px-3 py-1.5 disabled:opacity-40"
           >
             Quotes
           </button>
-          <button onClick={() => setModal("switch")} disabled={!online && !offlineSwitchReady} className="rounded bg-white/15 px-3 py-1.5 disabled:opacity-40">Switch cashier</button>
+          <button onClick={() => setModal("switch")} disabled={!online && !offlineSwitchReady} className="rounded bg-card/15 px-3 py-1.5 disabled:opacity-40">Switch cashier</button>
           {shift ? (
             <>
               <button
                 onClick={() => setModal("cash")}
                 disabled={!online}
                 title={online ? undefined : "Needs a connection"}
-                className="rounded bg-white/15 px-3 py-1.5 disabled:opacity-40"
+                className="rounded bg-card/15 px-3 py-1.5 disabled:opacity-40"
               >
                 Cash in/out
               </button>
@@ -547,14 +547,14 @@ export function PosTerminal() {
                 onClick={() => setModal("xreport")}
                 disabled={!online}
                 title={online ? undefined : "Needs a connection"}
-                className="rounded bg-white/15 px-3 py-1.5 disabled:opacity-40"
+                className="rounded bg-card/15 px-3 py-1.5 disabled:opacity-40"
               >
                 X report
               </button>
-              <button onClick={() => setModal("close")} className="rounded bg-white/15 px-3 py-1.5">Close shift</button>
+              <button onClick={() => setModal("close")} className="rounded bg-card/15 px-3 py-1.5">Close shift</button>
             </>
           ) : (
-            <button onClick={() => setModal("shift")} className="rounded bg-white px-3 py-1.5 font-semibold text-[var(--brand-dark)]">Open shift</button>
+            <button onClick={() => setModal("shift")} className="rounded bg-card px-3 py-1.5 font-semibold text-[var(--brand-dark)]">Open shift</button>
           )}
         </div>
       </header>
@@ -565,24 +565,24 @@ export function PosTerminal() {
 
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
         {/* Order panel: cart, totals and actions */}
-        <section className="flex min-h-0 flex-col border-r border-slate-300 bg-white md:w-[44%]">
-          <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
-            <span className="text-sm font-semibold text-slate-500">Current order</span>
-            <span className="text-xs text-slate-400">F2 search · F4 discount · F8 hold · F12 pay</span>
+        <section className="flex min-h-0 flex-col border-r border-line-strong bg-card md:w-[44%]">
+          <div className="flex items-center justify-between border-b border-line px-4 py-3">
+            <span className="text-sm font-semibold text-muted">Current order</span>
+            <span className="text-xs text-muted">F2 search · F4 discount · F8 hold · F12 pay</span>
           </div>
           {loadedQuote && (
             <div className="flex items-center justify-between gap-3 bg-amber-50 px-4 py-2 text-sm text-amber-900">
               <span>Quote {loadedQuote.number} · sold at its quoted prices</span>
-              <button onClick={clearOrder} className="rounded bg-white px-2 py-1 font-semibold">Clear</button>
+              <button onClick={clearOrder} className="rounded bg-card px-2 py-1 font-semibold">Clear</button>
             </div>
           )}
-          <label className="flex items-center gap-2 border-b border-slate-200 px-4 py-2 text-sm">
-            <span className="text-slate-500">Customer</span>
+          <label className="flex items-center gap-2 border-b border-line px-4 py-2 text-sm">
+            <span className="text-muted">Customer</span>
             <select
               value={customerId}
               onChange={(e) => setCustomerId(e.target.value)}
               disabled={Boolean(loadedQuote)}
-              className="min-w-0 flex-1 rounded-lg border border-slate-300 px-2 py-1.5 disabled:bg-slate-100"
+              className="min-w-0 flex-1 rounded-lg border border-line-strong px-2 py-1.5 disabled:bg-card-2"
             >
               <option value="">Walk-in</option>
               {customers.map((c) => (
@@ -591,25 +591,25 @@ export function PosTerminal() {
             </select>
           </label>
           <div className="min-h-0 flex-1 overflow-y-auto">
-            {lines.length === 0 && <p className="p-6 text-center text-slate-400">Scan or tap a product to start an order.</p>}
+            {lines.length === 0 && <p className="p-6 text-center text-muted">Scan or tap a product to start an order.</p>}
             {totals.rows.map(({ line, total, discount }) => (
-              <div key={line.productId} className="flex items-center gap-3 border-b border-slate-100 px-4 py-3">
+              <div key={line.productId} className="flex items-center gap-3 border-b border-line px-4 py-3">
                 <div className="min-w-0 flex-1">
                   <div className="truncate font-medium">{line.name}</div>
-                  <div className="text-xs text-slate-500">
+                  <div className="text-xs text-muted">
                     {formatMoney(line.unitPrice, business?.currencySymbol)} each
                     {discount > 0 && <span className="text-green-700"> · {formatMoney(discount, business?.currencySymbol)} off</span>}
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
-                  <button onClick={() => setQty(line.productId, line.quantity - 1)} disabled={Boolean(loadedQuote)} className="h-9 w-9 rounded-lg bg-slate-100 text-lg font-bold disabled:opacity-40" aria-label="Decrease">−</button>
+                  <button onClick={() => setQty(line.productId, line.quantity - 1)} disabled={Boolean(loadedQuote)} className="h-9 w-9 rounded-lg bg-card-2 text-lg font-bold disabled:opacity-40" aria-label="Decrease">−</button>
                   <span className="w-8 text-center font-semibold">{line.quantity}</span>
-                  <button onClick={() => setQty(line.productId, line.quantity + 1)} disabled={Boolean(loadedQuote)} className="h-9 w-9 rounded-lg bg-slate-100 text-lg font-bold disabled:opacity-40" aria-label="Increase">+</button>
+                  <button onClick={() => setQty(line.productId, line.quantity + 1)} disabled={Boolean(loadedQuote)} className="h-9 w-9 rounded-lg bg-card-2 text-lg font-bold disabled:opacity-40" aria-label="Increase">+</button>
                 </div>
                 <button
                   onClick={() => openLineDiscount(line.productId)}
                   disabled={Boolean(loadedQuote)}
-                  className="rounded-lg border border-slate-300 px-2 py-1 text-xs font-semibold disabled:opacity-40"
+                  className="rounded-lg border border-line-strong px-2 py-1 text-xs font-semibold disabled:opacity-40"
                 >
                   Disc
                 </button>
@@ -618,14 +618,14 @@ export function PosTerminal() {
             ))}
           </div>
 
-          <div className="space-y-1 border-t border-slate-200 p-4 text-sm">
-            <div className="flex items-center justify-between text-slate-600">
+          <div className="space-y-1 border-t border-line p-4 text-sm">
+            <div className="flex items-center justify-between text-muted">
               <span>Discounts</span>
               <span className="flex items-center gap-2">
                 {formatMoney(totals.discount, business?.currencySymbol)}
                 <button
                   onClick={() => (loadedQuote ? flash("err", "A quote is sold at its quoted prices, so no discount can be added") : setModal("discount"))}
-                  className="rounded border border-slate-300 px-2 py-0.5 text-xs font-semibold"
+                  className="rounded border border-line-strong px-2 py-0.5 text-xs font-semibold"
                 >
                   Cart discount
                 </button>
@@ -638,12 +638,12 @@ export function PosTerminal() {
               <span>{formatMoney(totals.total, business?.currencySymbol)}</span>
             </div>
             <div className="grid grid-cols-4 gap-2 pt-3">
-              <button onClick={clearOrder} className="rounded-lg border border-slate-300 py-2.5 font-semibold">Cancel</button>
+              <button onClick={clearOrder} className="rounded-lg border border-line-strong py-2.5 font-semibold">Cancel</button>
               <button
                 onClick={holdCart}
                 disabled={!online || lines.length === 0 || Boolean(loadedQuote)}
                 title={online ? undefined : "Needs a connection"}
-                className="rounded-lg border border-slate-300 py-2.5 font-semibold disabled:opacity-40"
+                className="rounded-lg border border-line-strong py-2.5 font-semibold disabled:opacity-40"
               >
                 Hold
               </button>
@@ -651,7 +651,7 @@ export function PosTerminal() {
                 onClick={() => setModal("quote")}
                 disabled={!online || lines.length === 0 || Boolean(loadedQuote)}
                 title={online ? undefined : "Needs a connection"}
-                className="rounded-lg border border-slate-300 py-2.5 font-semibold disabled:opacity-40"
+                className="rounded-lg border border-line-strong py-2.5 font-semibold disabled:opacity-40"
               >
                 Quote
               </button>
@@ -669,15 +669,15 @@ export function PosTerminal() {
             onKeyDown={(e) => e.key === "Enter" && onSearchEnter()}
             placeholder="Scan barcode, or search name / SKU"
             autoFocus
-            className="mb-4 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-lg outline-none focus:border-[var(--brand)]"
+            className="mb-4 w-full rounded-xl border border-line-strong bg-card px-4 py-3 text-lg outline-none focus:border-[var(--brand)]"
             aria-label="Search or scan product"
           />
           <div className="grid min-h-0 flex-1 auto-rows-min grid-cols-2 gap-3 overflow-y-auto sm:grid-cols-3 xl:grid-cols-4">
             {filtered.map((p) => (
-              <button key={p.id} onClick={() => addProduct(p)} className="flex flex-col rounded-xl bg-white p-3 text-left shadow-sm active:scale-[0.98] hover:ring-2 hover:ring-[var(--brand)]/40">
+              <button key={p.id} onClick={() => addProduct(p)} className="flex flex-col rounded-xl bg-card p-3 text-left shadow-sm active:scale-[0.98] hover:ring-2 hover:ring-[var(--brand)]/40">
                 <span className="line-clamp-2 font-semibold">{p.name}</span>
                 <span className="mt-auto pt-2 text-sm font-bold text-[var(--brand-dark)]">{formatMoney(p.sellingPrice, business?.currencySymbol)}</span>
-                {p.trackInventory && p.stock !== null && <span className={`text-xs ${p.stock <= 5 ? "text-red-600" : "text-slate-400"}`}>{p.stock} left</span>}
+                {p.trackInventory && p.stock !== null && <span className={`text-xs ${p.stock <= 5 ? "text-danger" : "text-muted"}`}>{p.stock} left</span>}
               </button>
             ))}
           </div>
@@ -730,23 +730,23 @@ export function PosTerminal() {
       )}
       {modal === "held" && (
         <Modal title="Held carts" onClose={() => setModal(null)}>
-          {!online && <p className="mb-2 text-xs text-slate-500">Held carts are kept on the server. Reconnect to resume or discard them.</p>}
-          {held.length === 0 && <p className="text-slate-500">No held carts.</p>}
+          {!online && <p className="mb-2 text-xs text-muted">Held carts are kept on the server. Reconnect to resume or discard them.</p>}
+          {held.length === 0 && <p className="text-muted">No held carts.</p>}
           <ul className="max-h-[60vh] space-y-2 overflow-y-auto">
             {held.map((h) => (
               <li key={h.id} className="flex items-center gap-2">
                 <button
                   onClick={() => recallHeld(h)}
                   disabled={!online}
-                  className="flex min-w-0 flex-1 justify-between gap-3 rounded-lg border border-slate-200 px-4 py-3 text-left hover:bg-slate-50 disabled:opacity-40"
+                  className="flex min-w-0 flex-1 justify-between gap-3 rounded-lg border border-line px-4 py-3 text-left hover:bg-card-2 disabled:opacity-40"
                 >
                   <span className="min-w-0 truncate">
                     {h.label ?? "Held cart"} · {h.payload.items.reduce((s, i) => s + i.quantity, 0)} item(s)
-                    <span className="block text-xs text-slate-500">{h.createdBy?.name ?? "Till"} · {new Date(h.createdAt).toLocaleTimeString()}</span>
+                    <span className="block text-xs text-muted">{h.createdBy?.name ?? "Till"} · {new Date(h.createdAt).toLocaleTimeString()}</span>
                   </span>
                   <span className="font-semibold">Resume</span>
                 </button>
-                <button onClick={() => discardHeld(h)} disabled={!online} className="rounded-lg border border-red-200 px-3 py-3 text-sm font-semibold text-red-700 disabled:opacity-40">Discard</button>
+                <button onClick={() => discardHeld(h)} disabled={!online} className="rounded-lg border border-red-200 px-3 py-3 text-sm font-semibold text-danger disabled:opacity-40">Discard</button>
               </li>
             ))}
           </ul>
@@ -754,39 +754,39 @@ export function PosTerminal() {
       )}
       {modal === "quote" && (
         <Modal title="Save as quote" onClose={() => setModal(null)}>
-          <p className="mb-3 text-sm text-slate-500">A quote holds these prices and does not move stock. It is sold later from the Quotes list.</p>
-          <p className="mb-3 text-sm">Customer: <span className="font-semibold">{customer?.name ?? "Walk-in"}</span> <span className="text-slate-500">(change it on the order)</span></p>
+          <p className="mb-3 text-sm text-muted">A quote holds these prices and does not move stock. It is sold later from the Quotes list.</p>
+          <p className="mb-3 text-sm">Customer: <span className="font-semibold">{customer?.name ?? "Walk-in"}</span> <span className="text-muted">(change it on the order)</span></p>
           <label className="mb-1 block text-sm">
             <span className="mb-1 block font-medium">Notes (optional)</span>
-            <textarea value={quoteNotes} onChange={(e) => setQuoteNotes(e.target.value)} maxLength={500} rows={3} className="w-full rounded-lg border border-slate-300 px-3 py-2" />
+            <textarea value={quoteNotes} onChange={(e) => setQuoteNotes(e.target.value)} maxLength={500} rows={3} className="w-full rounded-lg border border-line-strong px-3 py-2" />
           </label>
           <button onClick={saveQuote} disabled={busy} className="mt-4 w-full rounded-lg bg-[var(--brand)] py-2.5 font-semibold text-white disabled:opacity-40">Save quote</button>
         </Modal>
       )}
       {modal === "quotes" && (
         <Modal title="Quotes" wide onClose={() => setModal(null)}>
-          {quotes.length === 0 && <p className="text-slate-500">No quotes yet.</p>}
+          {quotes.length === 0 && <p className="text-muted">No quotes yet.</p>}
           <ul className="max-h-[60vh] space-y-2 overflow-y-auto">
             {quotes.map((q) => (
-              <li key={q.id} className="rounded-lg border border-slate-200 p-3">
+              <li key={q.id} className="rounded-lg border border-line p-3">
                 <div className="flex items-center justify-between gap-3">
                   <div className="min-w-0">
                     <div className="font-semibold">
-                      {q.number} <span className="ml-2 rounded bg-slate-100 px-2 py-0.5 text-xs font-medium">{q.status}</span>
+                      {q.number} <span className="ml-2 rounded bg-card-2 px-2 py-0.5 text-xs font-medium">{q.status}</span>
                     </div>
-                    <div className="truncate text-xs text-slate-500">
+                    <div className="truncate text-xs text-muted">
                       {new Date(q.createdAt).toLocaleString()} · {q.customer?.name ?? "Walk-in"} · {q.lines.length} line(s)
                     </div>
                   </div>
                   <div className="font-semibold">{formatMoney(q.grandTotal, business?.currencySymbol)}</div>
                 </div>
                 <div className="mt-2 flex flex-wrap gap-2 text-sm">
-                  <button onClick={() => viewQuote(q)} className="rounded-lg border border-slate-300 px-3 py-1.5">View / print</button>
+                  <button onClick={() => viewQuote(q)} className="rounded-lg border border-line-strong px-3 py-1.5">View / print</button>
                   {q.status === "OPEN" && (
                     <button onClick={() => loadQuote(q)} disabled={!online} className="rounded-lg bg-[var(--brand)] px-3 py-1.5 font-semibold text-white disabled:opacity-40">Load to sell</button>
                   )}
                   {q.status === "OPEN" && (
-                    <button onClick={() => cancelQuote(q)} disabled={!online} className="rounded-lg border border-red-200 px-3 py-1.5 font-semibold text-red-700 disabled:opacity-40">Cancel quote</button>
+                    <button onClick={() => cancelQuote(q)} disabled={!online} className="rounded-lg border border-red-200 px-3 py-1.5 font-semibold text-danger disabled:opacity-40">Cancel quote</button>
                   )}
                 </div>
               </li>
@@ -796,11 +796,11 @@ export function PosTerminal() {
       )}
       {modal === "switch" && (
         <Modal title="Cashier PIN" onClose={() => { setPin(""); setModal(null); }}>
-          {!online && <p className="mb-2 text-center text-xs text-slate-500">Offline: the PIN is checked on this till.</p>}
+          {!online && <p className="mb-2 text-center text-xs text-muted">Offline: the PIN is checked on this till.</p>}
           <div className="mb-3 text-center text-3xl tracking-[0.5em]">{"•".repeat(pin.length)}</div>
           <div className="grid grid-cols-3 gap-2">
             {["1", "2", "3", "4", "5", "6", "7", "8", "9", "C", "0", "⌫"].map((k) => (
-              <button key={k} onClick={() => setPin((p) => (k === "C" ? "" : k === "⌫" ? p.slice(0, -1) : p.length < 6 ? p + k : p))} className="h-14 rounded-lg bg-slate-100 text-xl font-semibold">{k}</button>
+              <button key={k} onClick={() => setPin((p) => (k === "C" ? "" : k === "⌫" ? p.slice(0, -1) : p.length < 6 ? p + k : p))} className="h-14 rounded-lg bg-card-2 text-xl font-semibold">{k}</button>
             ))}
           </div>
           <button onClick={switchCashier} disabled={pin.length < 4} className="mt-4 w-full rounded-lg bg-[var(--brand)] py-2.5 font-semibold text-white disabled:opacity-40">Switch</button>
@@ -818,7 +818,7 @@ export function PosTerminal() {
                 onClick={() => printInvoice(receipt.saleId!)}
                 disabled={!online}
                 title={online ? undefined : "Needs a connection"}
-                className="flex-1 rounded-lg border border-slate-300 py-2.5 font-semibold disabled:opacity-40"
+                className="flex-1 rounded-lg border border-line-strong py-2.5 font-semibold disabled:opacity-40"
               >
                 Print invoice
               </button>
@@ -842,7 +842,7 @@ export function PosTerminal() {
 
 function Line({ label, value }: { label: string; value: string }) {
   return (
-    <div className="flex justify-between text-slate-600">
+    <div className="flex justify-between text-muted">
       <span>{label}</span>
       <span>{value}</span>
     </div>

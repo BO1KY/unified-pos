@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { api } from "../../lib/api-client";
-import { Card, Stat, Table, money } from "./shared";
+import { Card, Stat, StatStrip, Table, money } from "./shared";
 
 type Dash = {
   todayRevenue: number;
@@ -20,23 +20,25 @@ export function Dashboard() {
   useEffect(() => {
     api<Dash>("/api/v1/dashboard").then(setD).catch((e) => setErr(e.message));
   }, []);
-  if (err) return <p className="text-red-600">{err}</p>;
-  if (!d) return <p className="text-slate-500">Loading…</p>;
+  if (err) return <p className="text-danger">{err}</p>;
+  if (!d) return <p className="text-muted">Loading…</p>;
   return (
     <div className="space-y-6">
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Stat label="Today's takings (incl. tax)" value={money(d.todayRevenue)} />
-        <Stat label="Today's revenue (ex tax)" value={money(d.todayRevenueExTax)} />
-        <Stat label="Today's gross profit" value={money(d.todayGrossProfit)} />
-        <Stat label="Transactions" value={String(d.transactionCount)} />
-        <Stat label="Register" value={d.shift ? "Shift open" : "No open shift"} />
+      <div className="space-y-3">
+        <p className="text-sm text-muted">Today · {d.shift ? "Shift open" : "No open shift"}</p>
+        <StatStrip>
+          <Stat label="Takings (incl. tax)" value={money(d.todayRevenue)} />
+          <Stat label="Revenue (ex tax)" value={money(d.todayRevenueExTax)} />
+          <Stat label="Gross profit" value={money(d.todayGrossProfit)} />
+          <Stat label="Transactions" value={String(d.transactionCount)} />
+        </StatStrip>
       </div>
       <div className="grid gap-6 lg:grid-cols-2">
         <Card title="Top-selling products today">
           <Table head={["Product", "Units"]} rows={d.topProducts.map((p) => [p.name, p.quantity])} />
         </Card>
         <Card title="Low-stock alerts">
-          <Table head={["Product", "SKU", "On hand"]} rows={d.lowStock.map((p) => [p.name, p.sku, <span key="q" className="font-semibold text-red-600">{p.quantity}</span>])} />
+          <Table head={["Product", "SKU", "On hand"]} rows={d.lowStock.map((p) => [p.name, p.sku, <span key="q" className="font-semibold text-danger">{p.quantity}</span>])} />
         </Card>
       </div>
     </div>

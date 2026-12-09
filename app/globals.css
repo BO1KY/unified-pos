@@ -1,27 +1,132 @@
 @import "tailwindcss";
 
+/*
+  Design tokens. Every colour, font, radius and shadow in the app comes from one of the roles
+  below, so a change of theme happens here and nowhere else. docs/design-system.md says what
+  each role is for and what it is allowed to sit on.
+
+  --brand is not defined here. The layout sets it on <html> from the business brand colour
+  (lib/color.ts), so the brand can change without a rebuild.
+*/
 :root {
-  --brand: #0a7fc7;
+  --paper: #f1f4f7;        /* page background */
+  --card: #ffffff;         /* panels, tables, inputs */
+  --card-2: #e6ecf1;       /* table headers, hover, quiet fills */
+  --line: #d3dbe3;         /* hairline dividers inside a panel */
+  --line-strong: #7d8b99;  /* control borders: 3:1 against --card (WCAG 1.4.11) */
+  --ink: #14202b;          /* primary text, 15:1 on --card */
+  --ink-muted: #556475;    /* secondary text and captions, 5:1 or better */
+  --success: #22703f;
+  --warning: #8a4f06;
+  --danger: #b42318;
+  --brand: #0a7fc7;        /* fallback only; the layout sets the business colour on <html> */
   --brand-dark: #07527f;
-  --surface: #ffffff;
-  --muted: #64748b;
-  --danger: #dc2626;
-  --ok: #15803d;
+  --serif: Georgia, "Times New Roman", Times, serif;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --r-control: 6px;        /* buttons, inputs, chips */
+  --r-panel: 8px;          /* panels and figure strips */
+  color-scheme: light;
 }
 
+/* Dark theme: follows the device unless the user picks light (data-theme="light"), or sets dark. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --surface: #0f172a;
-    --muted: #94a3b8;
+    --paper: #0d141b;
+    --card: #151f29;
+    --card-2: #1d2a36;
+    --line: #2b3a48;
+    --line-strong: #5f7081;
+    --ink: #e6edf3;
+    --ink-muted: #9aa8b6;
+    --success: #4fbf7f;
+    --warning: #e0a23b;
+    --danger: #ff8a80;
+    color-scheme: dark;
   }
 }
 
 :root[data-theme="dark"] {
-  --surface: #0f172a;
-  --muted: #94a3b8;
+  --paper: #0d141b;
+  --card: #151f29;
+  --card-2: #1d2a36;
+  --line: #2b3a48;
+  --line-strong: #5f7081;
+  --ink: #e6edf3;
+  --ink-muted: #9aa8b6;
+  --success: #4fbf7f;
+  --warning: #e0a23b;
+  --danger: #ff8a80;
+  color-scheme: dark;
 }
 
-html, body { background: #f1f5f9; color: #0f172a; }
+/* Exposes the roles to Tailwind utilities: bg-card, text-muted, border-line-strong, font-display ... */
+@theme inline {
+  --color-paper: var(--paper);
+  --color-card: var(--card);
+  --color-card-2: var(--card-2);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-ink: var(--ink);
+  --color-muted: var(--ink-muted);
+  --color-brand: var(--brand);
+  --color-brand-dark: var(--brand-dark);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-danger: var(--danger);
+  --font-display: var(--serif);
+  --font-sans: var(--sans);
+  --radius-control: var(--r-control);
+  --radius-panel: var(--r-panel);
+  --shadow-pop: 0 10px 30px rgb(20 32 43 / 0.14);
+  /* Breakpoints match the design brief: phone under 640px, tablet 640-1023px, desktop from 1024px. */
+  --breakpoint-sm: 40rem;
+  --breakpoint-md: 48rem;
+  --breakpoint-lg: 64rem;
+}
+
+html, body {
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--sans);
+}
+
+/* Money and counts line up in columns. */
+td, .num { font-variant-numeric: tabular-nums; }
+
+/* Keyboard focus is always visible, in the brand colour. */
+:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+
+/* Touch screens get 44px targets (WCAG 2.5.5). Checkboxes and radios keep their native size. */
+@media (pointer: coarse) {
+  button, a, select, textarea,
+  input:not([type="checkbox"]):not([type="radio"]) { min-height: 44px; }
+}
+
+/* On a phone, a data table becomes a stack of labelled rows. Each cell carries its column name in data-label. */
+@media (max-width: 639px) {
+  .table-stack thead { display: none; }
+  .table-stack, .table-stack tbody, .table-stack tr, .table-stack td { display: block; width: 100%; }
+  .table-stack tr { border-bottom: 1px solid var(--line); padding: 0.5rem 0; }
+  .table-stack td {
+    display: flex; justify-content: space-between; align-items: baseline; gap: 1rem;
+    padding: 0.25rem 0.5rem; text-align: right;
+  }
+  .table-stack td::before {
+    content: attr(data-label); flex-shrink: 0; text-align: left;
+    color: var(--ink-muted); font-size: 0.75rem;
+  }
+  .table-stack td[colspan] { display: block; text-align: center; }
+  .table-stack td[colspan]::before { content: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
 
 /* Thermal receipt. Everything except #receipt is hidden when printing.
    Paper width and font come from the receipt component (see components/pos/Receipt.tsx). */

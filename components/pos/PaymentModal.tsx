@@ -51,28 +51,28 @@ export function PaymentModal({
     <Modal title="Take payment" onClose={onClose} wide>
       <div className="grid gap-5 md:grid-cols-2">
         <div>
-          <div className="mb-3 rounded-xl bg-slate-100 p-4">
-            <div className="text-xs uppercase text-slate-500">Total due</div>
+          <div className="mb-3 rounded-xl bg-card-2 p-4">
+            <div className="text-xs text-muted">Total due</div>
             <div className="text-3xl font-bold">{formatMoney(total, currency)}</div>
             <div className="mt-2 text-sm">Balance: <span className="font-semibold">{formatMoney(balanceDue, currency)}</span></div>
             {change > 0 && <div className="text-sm text-green-700">Change: <span className="font-semibold">{formatMoney(change, currency)}</span></div>}
           </div>
           <div className="mb-3 grid grid-cols-4 gap-2">
             {(["CASH", "CARD", "MOBILE_MONEY", "CREDIT"] as const).map((m) => (
-              <button key={m} onClick={() => setMethod(m)} className={`rounded-lg border px-2 py-2 text-xs font-semibold ${method === m ? "border-[var(--brand)] bg-[var(--brand)] text-white" : "border-slate-300"}`}>
+              <button key={m} onClick={() => setMethod(m)} className={`rounded-lg border px-2 py-2 text-xs font-semibold ${method === m ? "border-[var(--brand)] bg-[var(--brand)] text-white" : "border-line-strong"}`}>
                 {m.replace("_", " ")}
               </button>
             ))}
           </div>
           {method === "CREDIT" && (
-            <p className="mb-3 rounded-lg bg-slate-50 px-3 py-2 text-sm">
+            <p className="mb-3 rounded-lg bg-card-2 px-3 py-2 text-sm">
               {customer
                 ? <>Account: <span className="font-semibold">{customer.name}</span> · available {formatMoney(Math.max(0, availableCredit), currency)}</>
                 : "Choose a customer on the order to take credit."}
             </p>
           )}
           {usesCredit && customer && !creditOk && (
-            <p role="alert" className="mb-3 text-sm text-red-600">
+            <p role="alert" className="mb-3 text-sm text-danger">
               {customer.creditLimit === 0
                 ? "This customer does not have a credit account."
                 : `Credit limit exceeded: only ${formatMoney(Math.max(0, availableCredit), currency)} available.`}
@@ -80,12 +80,12 @@ export function PaymentModal({
           )}
           <div className="mb-3 grid grid-cols-4 gap-2">
             {[1000, 2000, 5000].map((q) => (
-              <button key={q} onClick={() => addLine(q)} className="rounded-lg border border-slate-300 py-2 text-sm font-semibold hover:bg-slate-50">{currency}{q / 100}</button>
+              <button key={q} onClick={() => addLine(q)} className="rounded-lg border border-line-strong py-2 text-sm font-semibold hover:bg-card-2">{currency}{q / 100}</button>
             ))}
-            <button onClick={() => addLine(Math.max(balanceDue, 0))} disabled={balanceDue <= 0} className="rounded-lg border border-slate-300 py-2 text-sm font-semibold hover:bg-slate-50 disabled:opacity-40">Exact</button>
+            <button onClick={() => addLine(Math.max(balanceDue, 0))} disabled={balanceDue <= 0} className="rounded-lg border border-line-strong py-2 text-sm font-semibold hover:bg-card-2 disabled:opacity-40">Exact</button>
           </div>
           <div className="flex gap-2">
-            <input value={input} readOnly aria-label="Amount" className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-lg" placeholder={(balanceDue / 100).toFixed(2)} />
+            <input value={input} readOnly aria-label="Amount" className="flex-1 rounded-lg border border-line-strong px-3 py-2 text-lg" placeholder={(balanceDue / 100).toFixed(2)} />
             <button onClick={() => addLine(toCents(Number(input) || 0))} className="rounded-lg bg-slate-800 px-4 font-semibold text-white">Add</button>
           </div>
           {lines.length > 0 && (
@@ -94,7 +94,7 @@ export function PaymentModal({
                 <li key={i} className="flex justify-between">
                   <span>{l.method.replace("_", " ")}</span>
                   <span className="flex gap-2">{formatMoney(l.amount, currency)}
-                    <button onClick={() => setLines((p) => p.filter((_, j) => j !== i))} className="text-red-600" aria-label="Remove payment">×</button>
+                    <button onClick={() => setLines((p) => p.filter((_, j) => j !== i))} className="text-danger" aria-label="Remove payment">×</button>
                   </span>
                 </li>
               ))}
@@ -104,7 +104,7 @@ export function PaymentModal({
         <div>
           <div className="grid grid-cols-3 gap-2">
             {keys.map((k) => (
-              <button key={k} onClick={() => press(k)} className="h-14 rounded-lg bg-slate-100 text-xl font-semibold hover:bg-slate-200">{k}</button>
+              <button key={k} onClick={() => press(k)} className="h-14 rounded-lg bg-card-2 text-xl font-semibold hover:bg-line">{k}</button>
             ))}
           </div>
         </div>

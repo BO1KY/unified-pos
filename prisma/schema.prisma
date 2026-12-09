@@ -123,6 +123,18 @@ model Business {
   customers  Customer[]
   suppliers  Supplier[]
   inquiries  Inquiry[]
+  leads      Lead[]
+  activities Activity[]
+  accounts       Account[]
+  journalEntries JournalEntry[]
+  // Last journal entry number issued for this business (JE-000001).
+  journalEntrySeq Int @default(0) @map("journal_entry_seq")
+  employees        Employee[]
+  leaveTypes       LeaveType[]
+  attendanceRecords AttendanceRecord[]
+  leaveRequests    LeaveRequest[]
+  projects         Project[]
+  tasks            Task[]
 
   @@map("businesses")
 }
@@ -187,6 +199,12 @@ model User {
   heldSales        HeldSale[]
   quotesMade       Quote[]
   expensesRecorded Expense[]
+  leadsOwned       Lead[]
+  activitiesAssigned Activity[]
+  journalEntriesCreated JournalEntry[]
+  employeeProfile  Employee?
+  leaveDecisions   LeaveRequest[]
+  assignedTasks    Task[]
 
   @@index([branchId])
   @@map("users")
@@ -334,6 +352,7 @@ model Customer {
   sales    Sale[]
   payments CustomerPayment[]
   quotes   Quote[]
+  leads    Lead[]
 
   @@map("customers")
 }
@@ -699,4 +718,273 @@ model Expense {
 
   @@index([branchId, expenseDate])
   @@map("expenses")
+}
+
+// CRM: leads move through the pipeline stages. WON and LOST close a lead; the probability is the
+// default for the stage and can be changed by hand.
+enum LeadStage {
+  NEW
+  QUALIFIED
+  PROPOSITION
+  WON
+  LOST
+}
+
+enum ActivityType {
+  CALL
+  MEETING
+  EMAIL
+  TODO
+}
+
+model Lead {
+  id              String    @id @default(cuid())
+  businessId      String    @map("business_id")
+  name            String    // the person to follow up with
+  company         String?
+  email           String?
+  phone           String?
+  title           String    // what is being sold, e.g. "Coffee for 40 staff"
+  source          String?   // where the lead came from, e.g. "Website", "Referral"
+  expectedRevenue Int       @default(0) @map("expected_revenue") // cents
+  probability     Int       @default(10) // percent, 0 to 100
+  stage           LeadStage @default(NEW)
+  ownerId         String?   @map("owner_id")
+  expectedCloseAt DateTime? @map("expected_close_at")
+  notes           String?
+  customerId      String?   @map("customer_id")
+  closedAt        DateTime? @map("closed_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  business   Business   @relation(fields: [businessId], references: [id])
+  owner      User?      @relation(fields: [ownerId], references: [id])
+  customer   Customer?  @relation(fields: [customerId], references: [id])
+  activities Activity[]
+
+  @@index([businessId, stage])
+  @@map("leads")
+}
+
+model Activity {
+  id         String       @id @default(cuid())
+  businessId String       @map("business_id")
+  leadId     String       @map("lead_id")
+  type       ActivityType
+  summary    String
+  dueAt      DateTime     @map("due_at")
+  done       Boolean      @default(false)
+  doneAt     DateTime?    @map("done_at")
+  assigneeId String?      @map("assignee_id")
+  createdAt  DateTime     @default(now()) @map("created_at")
+
+  business Business @relation(fields: [businessId], references: [id])
+  lead     Lead     @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  assignee User?    @relation(fields: [assigneeId], references: [id])
+
+  @@index([businessId, done, dueAt])
+  @@map("activities")
+}
+
+// Accounting: a chart of accounts and journal entries. Every entry is balanced (total debits equal
+// total credits) and each line sits on one side only. Posted entries are never edited: a mistake is
+// corrected by reversing the entry, which creates an opposite entry linked to the original.
+enum AccountType {
+  ASSET
+  LIABILITY
+  EQUITY
+  INCOME
+  EXPENSE
+}
+
+model Account {
+  id         String      @id @default(cuid())
+  businessId String      @map("business_id")
+  code       String      // e.g. "1000"; unique per business
+  name       String
+  type       AccountType
+  isArchived Boolean     @default(false) @map("is_archived")
+  createdAt  DateTime    @default(now()) @map("created_at")
+
+  business Business      @relation(fields: [businessId], references: [id])
+  lines    JournalLine[]
+
+  @@unique([businessId, code])
+  @@map("accounts")
+}
+
+model JournalEntry {
+  id          String    @id @default(cuid())
+  businessId  String    @map("business_id")
+  number      Int       // sequential per business, shown as JE-000001
+  entryDate   DateTime  @map("entry_date")
+  memo        String
+  reversesId  String?   @unique @map("reverses_id")
+  createdById String?   @map("created_by_id")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  business   Business      @relation(fields: [businessId], references: [id])
+  createdBy  User?         @relation(fields: [createdById], references: [id])
+  reverses   JournalEntry? @relation("Reversal", fields: [reversesId], references: [id])
+  reversedBy JournalEntry? @relation("Reversal")
+  lines      JournalLine[]
+
+  @@unique([businessId, number])
+  @@index([businessId, entryDate])
+  @@map("journal_entries")
+}
+
+model JournalLine {
+  id        String       @id @default(cuid())
+  entryId   String       @map("entry_id")
+  accountId String       @map("account_id")
+  debit     Int          @default(0) // cents
+  credit    Int          @default(0) // cents
+  memo      String?
+
+  entry   JournalEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  account Account      @relation(fields: [accountId], references: [id])
+
+  @@index([accountId])
+  @@map("journal_lines")
+}
+
+// HR: employee records, daily attendance, leave types and leave requests. A leave request is pending
+// until a manager approves or refuses it. Leave balance = allowance for the year less approved days.
+enum LeaveStatus {
+  PENDING
+  APPROVED
+  REFUSED
+  CANCELLED
+}
+
+model Employee {
+  id         String    @id @default(cuid())
+  businessId String    @map("business_id")
+  // The login this person uses to check in and request leave. Optional: not everyone has a login.
+  userId     String?   @unique @map("user_id")
+  name       String
+  email      String?
+  phone      String?
+  jobTitle   String?   @map("job_title")
+  department String?
+  startDate  DateTime? @map("start_date")
+  isActive   Boolean   @default(true) @map("is_active")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  business      Business           @relation(fields: [businessId], references: [id])
+  user          User?              @relation(fields: [userId], references: [id])
+  attendance    AttendanceRecord[]
+  leaveRequests LeaveRequest[]
+
+  @@index([businessId])
+  @@map("employees")
+}
+
+model LeaveType {
+  id          String   @id @default(cuid())
+  businessId  String   @map("business_id")
+  name        String
+  daysPerYear Int      @default(0) @map("days_per_year")
+  isArchived  Boolean  @default(false) @map("is_archived")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  business Business       @relation(fields: [businessId], references: [id])
+  requests LeaveRequest[]
+
+  @@map("leave_types")
+}
+
+model AttendanceRecord {
+  id         String    @id @default(cuid())
+  businessId String    @map("business_id")
+  employeeId String    @map("employee_id")
+  date       DateTime  // the business's local calendar day, stored at noon UTC
+  checkIn    DateTime  @map("check_in")
+  checkOut   DateTime? @map("check_out")
+
+  business Business @relation(fields: [businessId], references: [id])
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@unique([employeeId, date])
+  @@index([businessId, date])
+  @@map("attendance_records")
+}
+
+model LeaveRequest {
+  id           String      @id @default(cuid())
+  businessId   String      @map("business_id")
+  employeeId   String      @map("employee_id")
+  leaveTypeId  String      @map("leave_type_id")
+  startDate    DateTime    @map("start_date")
+  endDate      DateTime    @map("end_date")
+  days         Int
+  reason       String?
+  status       LeaveStatus @default(PENDING)
+  decisionNote String?     @map("decision_note")
+  decidedById  String?     @map("decided_by_id")
+  decidedAt    DateTime?   @map("decided_at")
+  createdAt    DateTime    @default(now()) @map("created_at")
+
+  business  Business  @relation(fields: [businessId], references: [id])
+  employee  Employee  @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  leaveType LeaveType @relation(fields: [leaveTypeId], references: [id])
+  decidedBy User?     @relation(fields: [decidedById], references: [id])
+
+  @@index([businessId, status])
+  @@index([employeeId])
+  @@map("leave_requests")
+}
+
+// Projects: a named piece of work with tasks that move through stages on a board.
+enum TaskStage {
+  TODO
+  DOING
+  REVIEW
+  DONE
+}
+
+enum TaskPriority {
+  LOW
+  NORMAL
+  HIGH
+  URGENT
+}
+
+model Project {
+  id          String   @id @default(cuid())
+  businessId  String   @map("business_id")
+  name        String
+  description String?
+  isArchived  Boolean  @default(false) @map("is_archived")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  business Business @relation(fields: [businessId], references: [id])
+  tasks    Task[]
+
+  @@index([businessId])
+  @@map("projects")
+}
+
+model Task {
+  id          String       @id @default(cuid())
+  businessId  String       @map("business_id")
+  projectId   String       @map("project_id")
+  title       String
+  description String?
+  stage       TaskStage    @default(TODO)
+  priority    TaskPriority @default(NORMAL)
+  assigneeId  String?      @map("assignee_id")
+  dueDate     DateTime?    @map("due_date")
+  completedAt DateTime?    @map("completed_at")
+  createdAt   DateTime     @default(now()) @map("created_at")
+  updatedAt   DateTime     @updatedAt @map("updated_at")
+
+  business Business @relation(fields: [businessId], references: [id])
+  project  Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  assignee User?    @relation(fields: [assigneeId], references: [id])
+
+  @@index([projectId, stage])
+  @@index([businessId])
+  @@map("tasks")
 }

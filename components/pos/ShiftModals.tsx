@@ -18,9 +18,9 @@ export function OpenShiftModal({ onOpened, onClose }: { onOpened: (shift: { id: 
   }
   return (
     <Modal title="Open register shift" onClose={onClose}>
-      <p className="mb-3 text-sm text-slate-600">Count the cash in the drawer and enter the opening float. Sales are blocked until a shift is open.</p>
-      <input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-lg" aria-label="Opening float" />
-      {error && <p className="mt-2 text-sm text-red-600">{error}</p>}
+      <p className="mb-3 text-sm text-muted">Count the cash in the drawer and enter the opening float. Sales are blocked until a shift is open.</p>
+      <input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} className="w-full rounded-lg border border-line-strong px-3 py-2 text-lg" aria-label="Opening float" />
+      {error && <p className="mt-2 text-sm text-danger">{error}</p>}
       <button onClick={submit} className="mt-4 w-full rounded-lg bg-[var(--brand)] py-2.5 font-semibold text-white">Open shift</button>
     </Modal>
   );
@@ -48,7 +48,7 @@ export function CloseShiftModal({ currency, onClosed, onClose }: { currency: str
         <dl className="space-y-2 text-sm">
           <div className="flex justify-between"><dt>Expected cash</dt><dd>{formatMoney(result.expectedCash, currency)}</dd></div>
           <div className="flex justify-between"><dt>Counted</dt><dd>{formatMoney(result.actualCash, currency)}</dd></div>
-          <div className={`flex justify-between font-semibold ${result.variance === 0 ? "" : "text-red-600"}`}>
+          <div className={`flex justify-between font-semibold ${result.variance === 0 ? "" : "text-danger"}`}>
             <dt>Variance</dt><dd>{formatMoney(result.variance, currency)}</dd>
           </div>
         </dl>
@@ -59,9 +59,9 @@ export function CloseShiftModal({ currency, onClosed, onClose }: { currency: str
 
   return (
     <Modal title="Close shift (blind count)" onClose={onClose}>
-      <p className="mb-3 text-sm text-slate-600">Count the drawer and enter the total. The expected amount is hidden until you submit.</p>
-      <input inputMode="decimal" value={counted} onChange={(e) => setCounted(e.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-lg" aria-label="Counted cash" />
-      {error && <p className="mt-2 text-sm text-red-600">{error}</p>}
+      <p className="mb-3 text-sm text-muted">Count the drawer and enter the total. The expected amount is hidden until you submit.</p>
+      <input inputMode="decimal" value={counted} onChange={(e) => setCounted(e.target.value)} className="w-full rounded-lg border border-line-strong px-3 py-2 text-lg" aria-label="Counted cash" />
+      {error && <p className="mt-2 text-sm text-danger">{error}</p>}
       <button onClick={submit} className="mt-4 w-full rounded-lg bg-slate-800 py-2.5 font-semibold text-white">Close shift</button>
     </Modal>
   );
@@ -92,7 +92,7 @@ export function CashMovementModal({ currency, onRecorded, onClose }: { currency:
 
   return (
     <Modal title="Cash in or out" onClose={onClose}>
-      <p className="mb-3 text-sm text-slate-600">Record cash taken out of the drawer or put into it. The reason appears on the shift report.</p>
+      <p className="mb-3 text-sm text-muted">Record cash taken out of the drawer or put into it. The reason appears on the shift report.</p>
       <div className="mb-3 grid grid-cols-2 gap-2">
         {(["PAID_OUT", "PAID_IN"] as const).map((k) => (
           <button
@@ -100,7 +100,7 @@ export function CashMovementModal({ currency, onRecorded, onClose }: { currency:
             type="button"
             onClick={() => setKind(k)}
             aria-pressed={kind === k}
-            className={`rounded-lg border px-3 py-2 text-sm font-semibold ${kind === k ? "border-[var(--brand)] bg-[var(--brand)] text-white" : "border-slate-300 bg-white text-slate-700"}`}
+            className={`rounded-lg border px-3 py-2 text-sm font-semibold ${kind === k ? "border-[var(--brand)] bg-[var(--brand)] text-white" : "border-line-strong bg-card text-ink"}`}
           >
             {k === "PAID_OUT" ? "Paid out" : "Paid in"}
           </button>
@@ -112,7 +112,7 @@ export function CashMovementModal({ currency, onRecorded, onClose }: { currency:
         onChange={(e) => setAmount(e.target.value)}
         placeholder={`Amount (${currency})`}
         aria-label="Amount"
-        className="mb-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-lg"
+        className="mb-2 w-full rounded-lg border border-line-strong px-3 py-2 text-lg"
       />
       <input
         value={reason}
@@ -120,9 +120,9 @@ export function CashMovementModal({ currency, onRecorded, onClose }: { currency:
         placeholder="Reason, e.g. milk delivery"
         aria-label="Reason"
         maxLength={200}
-        className="w-full rounded-lg border border-slate-300 px-3 py-2"
+        className="w-full rounded-lg border border-line-strong px-3 py-2"
       />
-      {error && <p className="mt-2 text-sm text-red-600">{error}</p>}
+      {error && <p className="mt-2 text-sm text-danger">{error}</p>}
       <button onClick={submit} disabled={busy} className="mt-4 w-full rounded-lg bg-[var(--brand)] py-2.5 font-semibold text-white disabled:opacity-50">
         Record
       </button>
@@ -157,8 +157,8 @@ export function XReportModal({ currency, onClose }: { currency: string; onClose:
   const money = (n: number) => formatMoney(n, currency);
   return (
     <Modal title="X report (shift so far)" onClose={onClose}>
-      {error && <p className="text-sm text-red-600">{error}</p>}
-      {!report && !error && <p className="text-sm text-slate-500">Loading…</p>}
+      {error && <p className="text-sm text-danger">{error}</p>}
+      {!report && !error && <p className="text-sm text-muted">Loading…</p>}
       {report && (
         <>
           <dl className="space-y-1.5 text-sm">
@@ -181,7 +181,7 @@ export function XReportModal({ currency, onClose }: { currency: string; onClose:
           </dl>
           {report.cashMovements.items.length > 0 && (
             <div className="mt-4">
-              <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">Cash in and out</p>
+              <p className="mb-1 text-xs font-semibold text-muted">Cash in and out</p>
               <ul className="space-y-1 text-sm">
                 {report.cashMovements.items.map((m) => (
                   <li key={m.id} className="flex justify-between gap-3">

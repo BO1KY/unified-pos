@@ -46,16 +46,16 @@ export function EmailSettings() {
             Until then, website enquiries are still saved in the back office, and receipts cannot be emailed.
           </p>
         )}
-        <p className="text-slate-600">
+        <p className="text-muted">
           Used for website enquiries (the business email is notified, and replying answers the customer directly) and for
           receipts emailed from the till.
         </p>
-        <pre className="overflow-x-auto rounded-lg bg-slate-50 p-3 text-xs text-slate-700">{`SMTP_HOST=smtp.example.com
+        <pre className="overflow-x-auto rounded-lg bg-card-2 p-3 text-xs text-ink">{`SMTP_HOST=smtp.example.com
 SMTP_PORT=587
 SMTP_USER=orders@example.com
 SMTP_PASS=your-app-password
 SMTP_FROM="Your Shop <orders@example.com>"`}</pre>
-        {error && <p className="rounded-lg bg-red-50 p-3 text-red-700">{error}</p>}
+        {error && <p className="rounded-lg bg-danger/10 p-3 text-danger">{error}</p>}
         {message && <p className="rounded-lg bg-green-50 p-3 text-green-800">{message}</p>}
         <form onSubmit={sendTest} className="flex flex-wrap gap-2">
           <input

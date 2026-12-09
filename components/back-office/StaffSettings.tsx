@@ -193,7 +193,7 @@ export function StaffSettings({ role }: { role: Role }) {
 
   return (
     <div className="space-y-6">
-      {error && <p role="alert" className="rounded bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+      {error && <p role="alert" className="rounded bg-danger/10 p-3 text-sm text-danger">{error}</p>}
       {message && <p role="status" className="rounded bg-green-50 p-3 text-sm text-green-800">{message}</p>}
 
       {isAdmin && biz && (
@@ -242,7 +242,7 @@ export function StaffSettings({ role }: { role: Role }) {
                 head={["Name", "Code", "Address", "Phone"]}
                 rows={biz.branches.map((b) => [b.name, b.code, b.address ?? "—", b.phone ?? "—"])}
               />
-              <p className="mt-3 text-xs text-slate-500">
+              <p className="mt-3 text-xs text-muted">
                 Each staff member sells from their own branch. Admins and managers can see every branch or one branch on the Reports tab.
               </p>
             </Card>
@@ -253,7 +253,7 @@ export function StaffSettings({ role }: { role: Role }) {
               <input name="code" required placeholder="Short code, e.g. HARBOUR" maxLength={12} className={input} aria-label="Branch code" />
               <input name="address" placeholder="Address (optional)" className={input} aria-label="Branch address" />
               <input name="phone" placeholder="Phone (optional)" className={input} aria-label="Branch phone" />
-              <p className="text-xs text-slate-500">The code is printed on receipts, so keep it short and unique.</p>
+              <p className="text-xs text-muted">The code is printed on receipts, so keep it short and unique.</p>
               <button className={btn}>Add branch</button>
             </form>
           </Card>
@@ -265,16 +265,16 @@ export function StaffSettings({ role }: { role: Role }) {
           <Card title="Business profile & branding">
             <div className="grid gap-3 text-sm">
               <div className="flex items-center gap-4">
-                <div className="flex h-16 w-40 items-center justify-center overflow-hidden rounded-lg border border-dashed border-slate-300 bg-slate-50">
-                  {logoUrl ? <img src={logoUrl} alt="Business logo" className="max-h-14 max-w-full object-contain" /> : <span className="text-slate-400">No logo</span>}
+                <div className="flex h-16 w-40 items-center justify-center overflow-hidden rounded-lg border border-dashed border-line-strong bg-card-2">
+                  {logoUrl ? <img src={logoUrl} alt="Business logo" className="max-h-14 max-w-full object-contain" /> : <span className="text-muted">No logo</span>}
                 </div>
                 <div className="flex flex-col gap-2">
                   <label className={`${btnGhost} cursor-pointer ${isAdmin ? "" : "pointer-events-none opacity-50"}`}>
                     Upload logo
                     <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" className="hidden" disabled={!isAdmin} onChange={(e) => pickLogo(e.target.files?.[0])} />
                   </label>
-                  {logoUrl && isAdmin && <button type="button" onClick={() => setLogoUrl(null)} className="text-left text-xs text-red-600 underline">Remove logo</button>}
-                  <span className="text-xs text-slate-500">PNG, JPEG, WebP or GIF, up to 300 KB. Shown on the website, the POS and receipts.</span>
+                  {logoUrl && isAdmin && <button type="button" onClick={() => setLogoUrl(null)} className="text-left text-xs text-danger underline">Remove logo</button>}
+                  <span className="text-xs text-muted">PNG, JPEG, WebP or GIF, up to 300 KB. Shown on the website, the POS and receipts.</span>
                 </div>
               </div>
               <div className="grid gap-3 md:grid-cols-2">
@@ -283,7 +283,7 @@ export function StaffSettings({ role }: { role: Role }) {
                 <label>
                   Currency symbol
                   <input value={currency} onChange={(e) => setCurrency(e.target.value)} maxLength={4} className={`${input} mt-1`} disabled={!isAdmin} />
-                  <span className="text-xs text-slate-500">Used on the POS, receipts and the website, e.g. $, €, £, ₦.</span>
+                  <span className="text-xs text-muted">Used on the POS, receipts and the website, e.g. $, €, £, ₦.</span>
                 </label>
                 <label>
                   Default tax rate (%)
@@ -308,12 +308,12 @@ export function StaffSettings({ role }: { role: Role }) {
                       onChange={(e) => setBrandColor(e.target.value)}
                       disabled={!isAdmin}
                       aria-label="Brand colour"
-                      className="h-9 w-14 cursor-pointer rounded border border-slate-300 bg-white p-1 disabled:cursor-not-allowed"
+                      className="h-9 w-14 cursor-pointer rounded border border-line-strong bg-card p-1 disabled:cursor-not-allowed"
                     />
                     <span className="rounded-lg px-4 py-2 text-sm font-semibold text-white" style={{ background: brandColor }}>Sample button</span>
-                    <code className="text-xs text-slate-500">{brandColor}</code>
+                    <code className="text-xs text-muted">{brandColor}</code>
                   </div>
-                  <span className="mt-1 block text-xs text-slate-500">Buttons, headers and links in the POS, back office and website. Choose a fairly dark colour so the white text stays readable.</span>
+                  <span className="mt-1 block text-xs text-muted">Buttons, headers and links in the POS, back office and website. Choose a fairly dark colour so the white text stays readable.</span>
                 </div>
                 <label>Phone<input name="phone" defaultValue={biz.phone ?? ""} className={`${input} mt-1`} disabled={!isAdmin} /></label>
                 <label>Email<input name="email" type="email" defaultValue={biz.email ?? ""} className={`${input} mt-1`} disabled={!isAdmin} /></label>
@@ -345,8 +345,8 @@ export function StaffSettings({ role }: { role: Role }) {
                 <input type="checkbox" checked={autoPrint} onChange={(e) => setAutoPrint(e.target.checked)} disabled={!isAdmin} />
                 Print the receipt automatically after each sale (opens the print dialog)
               </label>
-              <div className="md:col-span-2 rounded-lg bg-slate-50 p-3 text-xs text-slate-600">
-                <p className="font-semibold text-slate-700">Choosing the printer</p>
+              <div className="md:col-span-2 rounded-lg bg-card-2 p-3 text-xs text-muted">
+                <p className="font-semibold text-ink">Choosing the printer</p>
                 <p className="mt-1">A web page cannot pick a printer on its own. When the print dialog opens, choose your receipt printer, set paper size to match the width above, and set margins to none. Most browsers remember these per printer.</p>
                 <p className="mt-1">Direct ESC/POS printing to a USB or network thermal printer needs a small print agent on the till computer. That is not part of this app yet.</p>
               </div>
@@ -357,8 +357,8 @@ export function StaffSettings({ role }: { role: Role }) {
               )}
             </div>
             {preview && (
-              <div className="mt-4 max-h-[420px] overflow-y-auto rounded-lg border border-slate-200 bg-white p-2">
-                <p className="mb-2 text-center text-xs text-slate-500">Preview</p>
+              <div className="mt-4 max-h-[420px] overflow-y-auto rounded-lg border border-line bg-card p-2">
+                <p className="mb-2 text-center text-xs text-muted">Preview</p>
                 <Receipt r={preview} />
               </div>
             )}
@@ -370,7 +370,7 @@ export function StaffSettings({ role }: { role: Role }) {
                 <input type="checkbox" className="mt-1" checked={allowNegative} onChange={(e) => setAllowNegative(e.target.checked)} disabled={!isAdmin} />
                 <span>
                   Keep selling when stock on hand runs out
-                  <span className="block text-xs text-slate-500">
+                  <span className="block text-xs text-muted">
                     On: a sale is never refused, and stock can show below zero until you count and adjust it. Off: a sale that would take stock below zero is refused.
                     Offline sales are always kept, because the goods have already changed hands.
                   </span>
@@ -380,7 +380,7 @@ export function StaffSettings({ role }: { role: Role }) {
                 <input type="checkbox" className="mt-1" checked={offlinePin} onChange={(e) => setOfflinePin(e.target.checked)} disabled={!isAdmin} />
                 <span>
                   Allow cashier PIN switching while offline
-                  <span className="block text-xs text-slate-500">
+                  <span className="block text-xs text-muted">
                     Tills keep a slow, salted check of each cashier&apos;s PIN, so they can switch cashiers without a connection. A PIN set before this option existed must be entered again to work offline.
                     Anyone with access to a till can try PIN guesses offline, so use 6-digit PINs and keep this off unless you need it.
                   </span>
@@ -440,7 +440,7 @@ function UserEditModal({ user, branches, onSaved, onClose }: { user: User; branc
   return (
     <Modal title={`Edit ${user.name}`} onClose={onClose}>
       <form onSubmit={save} className="grid gap-3 text-sm">
-        <p className="text-slate-500">Sign-in email: {user.email}</p>
+        <p className="text-muted">Sign-in email: {user.email}</p>
         <label>Name<input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className={`${input} mt-1`} /></label>
         <div className="grid grid-cols-2 gap-3">
           <label>
@@ -472,8 +472,8 @@ function UserEditModal({ user, branches, onSaved, onClose }: { user: User; branc
             <input inputMode="numeric" value={form.pin} onChange={(e) => setForm({ ...form, pin: e.target.value })} placeholder={user.hasPin ? "PIN is set; enter to change" : "4-6 digits"} className={`${input} mt-1`} />
           </label>
         </div>
-        <p className="text-xs text-slate-500">You cannot deactivate or demote your own account. A PIN can be changed but not removed.</p>
-        {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
+        <p className="text-xs text-muted">You cannot deactivate or demote your own account. A PIN can be changed but not removed.</p>
+        {error && <p role="alert" className="text-sm text-danger">{error}</p>}
         <div className="flex justify-end gap-2">
           <button type="button" onClick={onClose} className={btnGhost}>Cancel</button>
           <button className={btn}>Save</button>

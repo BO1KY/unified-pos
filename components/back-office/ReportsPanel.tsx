@@ -220,7 +220,7 @@ export function ReportsPanel() {
           <button onClick={exportTransactions} className={btnGhost}>Transactions CSV</button>
           <button onClick={exportPdf} disabled={!report} className={btnGhost}>PDF</button>
         </div>
-        {error && <p role="alert" className="mt-3 text-sm text-red-600">{error}</p>}
+        {error && <p role="alert" className="mt-3 text-sm text-danger">{error}</p>}
         {message && <p role="status" className="mt-3 text-sm text-green-700">{message}</p>}
       </Card>
 
@@ -238,7 +238,7 @@ export function ReportsPanel() {
             <Stat label="Discounts given" value={fmt(t.discounts)} />
             <Stat label="Cost of goods sold" value={fmt(t.cost)} />
           </div>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-muted">
             Revenue is net of tax and after refunds: refunded units come out of revenue, tax and cost in proportion.
             Gross profit is revenue minus the cost price recorded at the time of each sale. Payments are shown before refunds.
           </p>
@@ -321,7 +321,7 @@ export function ShiftsPanel() {
   return (
     <>
       <Card title="Shift cash-up history">
-        {error && <p role="alert" className="mb-3 text-sm text-red-600">{error}</p>}
+        {error && <p role="alert" className="mb-3 text-sm text-danger">{error}</p>}
         <Table
           head={["Opened", "Closed", "Float", "Expected", "Counted", "Variance", "Report"]}
           rows={shifts.map((s) => [
@@ -330,7 +330,7 @@ export function ShiftsPanel() {
             money(s.openingFloat),
             money(s.expectedCash),
             money(s.actualCash),
-            s.variance === null ? "—" : <span key="variance" className={s.variance === 0 ? "" : "font-semibold text-red-600"}>{money(s.variance)}</span>,
+            s.variance === null ? "—" : <span key="variance" className={s.variance === 0 ? "" : "font-semibold text-danger"}>{money(s.variance)}</span>,
             s.closedAt ? <button key="z" className={btnGhost} onClick={() => openZ(s.id)}>Z report</button> : "—",
           ])}
         />
@@ -363,15 +363,15 @@ function ZReportView({ z }: { z: ZReport }) {
     <>
       <dl className="grid gap-1 text-sm sm:grid-cols-2">
         {lines.map(([k, v]) => (
-          <div key={k} className="flex justify-between gap-4 border-b border-slate-100 py-1">
-            <dt className="text-slate-600">{k}</dt>
+          <div key={k} className="flex justify-between gap-4 border-b border-line py-1">
+            <dt className="text-muted">{k}</dt>
             <dd className="font-medium">{v}</dd>
           </div>
         ))}
       </dl>
       {z.cashMovements.items.length > 0 && (
         <div className="mt-4">
-          <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">Cash in and out</p>
+          <p className="mb-1 text-xs font-semibold text-muted">Cash in and out</p>
           <Table
             head={["Time", "Kind", "Reason", "Amount"]}
             rows={z.cashMovements.items.map((m) => [

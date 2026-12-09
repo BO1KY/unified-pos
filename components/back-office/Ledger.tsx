@@ -79,14 +79,14 @@ export function Ledger() {
         <input type="date" className={input} value={to} onChange={(e) => setTo(e.target.value)} aria-label="To" />
         <button onClick={load} className={btn}>Apply filters</button>
       </div>
-      {error && <p className="mb-3 text-sm text-red-600">{error}</p>}
+      {error && <p className="mb-3 text-sm text-danger">{error}</p>}
       <Table
         head={["When", "Product", "Movement", "Change", "Unit cost", "By", "Notes"]}
         rows={rows.map((r) => [
           new Date(r.createdAt).toLocaleString(),
           `${r.product.name} (${r.product.sku})`,
           r.movementType,
-          <span key="c" className={r.quantityChange < 0 ? "text-red-600" : "text-green-700"}>{r.quantityChange > 0 ? `+${r.quantityChange}` : r.quantityChange}</span>,
+          <span key="c" className={r.quantityChange < 0 ? "text-danger" : "text-green-700"}>{r.quantityChange > 0 ? `+${r.quantityChange}` : r.quantityChange}</span>,
           money(r.unitCost),
           r.user.name,
           r.notes ?? "",

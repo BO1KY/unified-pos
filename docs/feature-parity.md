@@ -108,7 +108,7 @@ Status key: **Built** = works in this app today. **Partial** = some of it exists
 
 ## Proposed build order
 
-Phase 1 (suspended sales, quotes, invoices and expenses) and phase 2 (customer default discounts, line and cart percentages) are built. What remains, in order:
+Phase 1 (suspended sales, quotes, invoices and expenses) and phase 2 (customer default discounts, line and cart percentages) are built. The CRM pipeline, accounting, HR and projects modules from the feature map are built too (see `docs/feature-map.md`). What remains from the retail list, in order:
 
 1. Discount reports, and price rules if still wanted (OSPOS has summary and per-customer discount reports).
 2. Item kits.

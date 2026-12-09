@@ -108,7 +108,7 @@ export function Expenses({ role }: { role: Role }) {
               </select>
               <input type="date" value={expenseDate} onChange={(e) => setExpenseDate(e.target.value)} className={input} aria-label="Date spent" />
             </div>
-            {!taxOk && <p className="text-xs text-red-600">The tax part cannot be more than the amount.</p>}
+            {!taxOk && <p className="text-xs text-danger">The tax part cannot be more than the amount.</p>}
             <button type="submit" disabled={!canSave} className={btn}>Save expense</button>
           </form>
         </Card>
@@ -118,16 +118,16 @@ export function Expenses({ role }: { role: Role }) {
         <Card title="Spending">
           <div className="mb-4 flex flex-wrap items-end gap-3">
             <label className="text-sm">
-              <span className="mb-1 block text-slate-500">From</span>
+              <span className="mb-1 block text-muted">From</span>
               <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className={input} aria-label="From" />
             </label>
             <label className="text-sm">
-              <span className="mb-1 block text-slate-500">To</span>
+              <span className="mb-1 block text-muted">To</span>
               <input type="date" value={to} onChange={(e) => setTo(e.target.value)} className={input} aria-label="To" />
             </label>
             <button onClick={() => run(load)} className={btn}>Show</button>
           </div>
-          {error && <p role="alert" className="mb-3 text-sm text-red-600">{error}</p>}
+          {error && <p role="alert" className="mb-3 text-sm text-danger">{error}</p>}
           {message && <p role="status" className="mb-3 text-sm text-green-700">{message}</p>}
           {summary && (
             <div className="mb-4 grid gap-3 sm:grid-cols-3">
@@ -153,12 +153,12 @@ export function Expenses({ role }: { role: Role }) {
               money(x.amount),
               x.recordedBy?.name ?? "—",
               isAdmin ? (
-                <button onClick={() => remove(x)} className="text-xs font-semibold text-red-700 hover:underline">Delete</button>
+                <button onClick={() => remove(x)} className="text-xs font-semibold text-danger hover:underline">Delete</button>
               ) : "",
             ])}
           />
           {summary && summary.items.length >= 300 && (
-            <p className="mt-3 text-xs text-slate-500">Showing the latest 300 entries. The totals above include every entry in the range.</p>
+            <p className="mt-3 text-xs text-muted">Showing the latest 300 entries. The totals above include every entry in the range.</p>
           )}
         </Card>
       </div>

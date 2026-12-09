@@ -136,7 +136,7 @@ export function Inventory({ role }: { role: Role }) {
 
   return (
     <div className="space-y-6">
-      {error && <p className="rounded bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+      {error && <p className="rounded bg-danger/10 p-3 text-sm text-danger">{error}</p>}
       {message && <p className="rounded bg-green-50 p-3 text-sm text-green-800">{message}</p>}
 
       <div className="grid gap-6 xl:grid-cols-3">
@@ -154,33 +154,33 @@ export function Inventory({ role }: { role: Role }) {
           >
             <input className={`${input} mb-3`} placeholder="Filter by name, SKU or barcode" value={search} onChange={(e) => setSearch(e.target.value)} />
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead className="border-b border-slate-200 text-xs uppercase text-slate-500">
+              <table className="table-stack w-full text-left text-sm">
+                <thead className="border-b border-line text-xs font-medium text-muted">
                   <tr>
-                    <th className="px-2 py-2"></th>
+                    <th className="px-2 py-2"><span className="sr-only">Select</span></th>
                     <th className="px-2 py-2">SKU</th><th className="px-2 py-2">Name</th><th className="px-2 py-2">Category</th>
                     <th className="px-2 py-2">Price</th>{canCost && <th className="px-2 py-2">Cost</th>}<th className="px-2 py-2">Stock</th>
-                    <th className="px-2 py-2">Web</th><th className="px-2 py-2">Status</th><th className="px-2 py-2"></th>
+                    <th className="px-2 py-2">Web</th><th className="px-2 py-2">Status</th><th className="px-2 py-2"><span className="sr-only">Edit</span></th>
                   </tr>
                 </thead>
                 <tbody>
-                  {filtered.length === 0 && <tr><td colSpan={10} className="px-2 py-6 text-center text-slate-400">No products</td></tr>}
+                  {filtered.length === 0 && <tr><td colSpan={10} className="px-2 py-6 text-center text-muted">No products</td></tr>}
                   {filtered.map((p) => (
-                    <tr key={p.id} className={`border-b border-slate-100 ${p.isActive ? "" : "text-slate-400"}`}>
-                      <td className="px-2 py-2"><input type="checkbox" checked={selected.has(p.id)} onChange={() => toggle(p.id)} aria-label={`Select ${p.name}`} /></td>
-                      <td className="px-2 py-2">{p.sku}</td>
-                      <td className="px-2 py-2">{p.name}</td>
-                      <td className="px-2 py-2">{categoryName(p.categoryId)}</td>
-                      <td className="px-2 py-2">{money(p.sellingPrice)}</td>
-                      {canCost && <td className="px-2 py-2">{money(p.costPrice ?? 0)}</td>}
-                      <td className={`px-2 py-2 ${p.stock !== null && p.stock <= p.lowStockThreshold ? "font-semibold text-red-600" : ""}`}>{p.stock ?? "—"}</td>
-                      <td className="px-2 py-2">
-                        <button onClick={async () => { await run(() => api(`/api/v1/products/${p.id}`, { method: "PATCH", body: { isPublicOnWebsite: !p.isPublicOnWebsite } })); run(load); }} className="text-[var(--brand)] underline">
+                    <tr key={p.id} className={`border-b border-line ${p.isActive ? "" : "text-muted"}`}>
+                      <td data-label="Select" className="px-2 py-2"><input type="checkbox" checked={selected.has(p.id)} onChange={() => toggle(p.id)} aria-label={`Select ${p.name}`} /></td>
+                      <td data-label="SKU" className="px-2 py-2">{p.sku}</td>
+                      <td data-label="Name" className="px-2 py-2 font-medium">{p.name}</td>
+                      <td data-label="Category" className="px-2 py-2">{categoryName(p.categoryId)}</td>
+                      <td data-label="Price" className="px-2 py-2">{money(p.sellingPrice)}</td>
+                      {canCost && <td data-label="Cost" className="px-2 py-2">{money(p.costPrice ?? 0)}</td>}
+                      <td data-label="Stock" className={`px-2 py-2 ${p.stock !== null && p.stock <= p.lowStockThreshold ? "font-semibold text-danger" : ""}`}>{p.stock ?? "—"}</td>
+                      <td data-label="Web" className="px-2 py-2">
+                        <button onClick={async () => { await run(() => api(`/api/v1/products/${p.id}`, { method: "PATCH", body: { isPublicOnWebsite: !p.isPublicOnWebsite } })); run(load); }} className="text-brand underline">
                           {p.isPublicOnWebsite ? "Shown" : "Hidden"}
                         </button>
                       </td>
-                      <td className="px-2 py-2">{p.isActive ? "Active" : "Archived"}</td>
-                      <td className="px-2 py-2"><button onClick={() => setEditing(p)} className="text-[var(--brand)] underline">Edit</button></td>
+                      <td data-label="Status" className="px-2 py-2">{p.isActive ? "Active" : "Archived"}</td>
+                      <td className="px-2 py-2"><button onClick={() => setEditing(p)} className="text-brand underline">Edit</button></td>
                     </tr>
                   ))}
                 </tbody>
@@ -240,12 +240,12 @@ export function Inventory({ role }: { role: Role }) {
                 <button className={btn}>Add</button>
               </form>
               <ul className="space-y-2 text-sm">
-                {categories.length === 0 && <li className="text-slate-400">No categories yet</li>}
+                {categories.length === 0 && <li className="text-muted">No categories yet</li>}
                 {categories.map((c) => (
                   <li key={c.id} className="flex items-center gap-2">
                     <input className={input} value={renaming[c.id] ?? c.name} onChange={(e) => setRenaming((r) => ({ ...r, [c.id]: e.target.value }))} aria-label={`Name of ${c.name}`} />
                     <button onClick={async () => { const name = (renaming[c.id] ?? c.name).trim(); if (name && name !== c.name) { await run(() => api(`/api/v1/categories/${c.id}`, { method: "PATCH", body: { name } }), "Category renamed"); run(load); } }} className={btnGhost}>Save</button>
-                    <button onClick={async () => { if (!window.confirm(`Delete category "${c.name}"?`)) return; await run(() => api(`/api/v1/categories/${c.id}`, { method: "DELETE" }), "Category deleted"); run(load); }} className="text-sm text-red-600 underline">Delete</button>
+                    <button onClick={async () => { if (!window.confirm(`Delete category "${c.name}"?`)) return; await run(() => api(`/api/v1/categories/${c.id}`, { method: "DELETE" }), "Category deleted"); run(load); }} className="text-sm text-danger underline">Delete</button>
                   </li>
                 ))}
               </ul>
@@ -296,9 +296,9 @@ function LabelSheet({ products, onClose }: { products: Product[]; onClose: () =>
   return (
     <Modal title={`Labels (${products.length})`} onClose={onClose} wide>
       <div className="max-h-[55vh] overflow-y-auto">
-        <div id="print-area" className="grid grid-cols-3 gap-2 bg-white text-black">
+        <div id="print-area" className="grid grid-cols-3 gap-2 bg-card text-black">
           {products.map((p, i) => (
-            <div key={p.id} className="flex flex-col items-center border border-dashed border-slate-400 p-2 text-center">
+            <div key={p.id} className="flex flex-col items-center border border-dashed border-line-strong p-2 text-center">
               <div className="text-xs font-semibold">{p.name}</div>
               <svg ref={(el) => { refs.current[i] = el; }} />
               <div className="text-sm font-bold">{money(p.sellingPrice)}</div>

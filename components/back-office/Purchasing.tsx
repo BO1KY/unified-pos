@@ -22,13 +22,13 @@ const STATUS_LABEL: Record<string, string> = {
 
 const when = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleDateString() : "—");
 const link = "text-[var(--brand)] underline";
-const countInput = "w-28 rounded-lg border border-slate-300 px-2 py-1 text-sm";
-const qtyInput = "w-24 rounded-lg border border-slate-300 px-2 py-1 text-sm";
+const countInput = "w-28 rounded-lg border border-line-strong px-2 py-1 text-sm";
+const qtyInput = "w-24 rounded-lg border border-line-strong px-2 py-1 text-sm";
 
 function Feedback({ error, message }: { error: string; message: string }) {
   return (
     <>
-      {error && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+      {error && <p className="rounded-lg bg-danger/10 p-3 text-sm text-danger">{error}</p>}
       {message && <p className="rounded-lg bg-green-50 p-3 text-sm text-green-800">{message}</p>}
     </>
   );
@@ -136,7 +136,7 @@ function PurchaseOrders() {
           onClick={() => {
             if (window.confirm(`Cancel ${o.number}?`)) change(`/api/v1/purchase-orders/${o.id}/cancel`, "Order cancelled");
           }}
-          className="mr-3 text-sm text-red-600 underline"
+          className="mr-3 text-sm text-danger underline"
         >
           Cancel order
         </button>,
@@ -302,7 +302,7 @@ function NewOrderForm({
       <button onClick={() => setLines([...lines, { productId: "", quantity: "", unitCost: "" }])} className={`${link} mt-3 text-sm`}>
         Add line
       </button>
-      <p className="mt-4 text-sm text-slate-500">Lines without a quantity are left out. Receiving stock later updates each product's cost price.</p>
+      <p className="mt-4 text-sm text-muted">Lines without a quantity are left out. Receiving stock later updates each product's cost price.</p>
       <div className="mt-4 flex flex-wrap gap-2">
         <button disabled={!ready} onClick={() => save(false)} className={btnGhost}>Save draft</button>
         <button disabled={!ready} onClick={() => save(true)} className={btn}>Save and send to supplier</button>
@@ -341,7 +341,7 @@ function ReceiveForm({
 
   return (
     <Card title={`Receive stock on ${order.number}`} action={<button onClick={onCancel} className={btnGhost}>Back to list</button>}>
-      <p className="mb-3 text-sm text-slate-600">
+      <p className="mb-3 text-sm text-muted">
         From {order.supplier.name}. Enter only what has arrived now. Each line is costed at the order&apos;s unit cost.
       </p>
       <Table
@@ -364,7 +364,7 @@ function ReceiveForm({
           />,
         ])}
       />
-      {tooMany && <p className="mt-3 text-sm text-red-600">Some lines receive more than is still to come.</p>}
+      {tooMany && <p className="mt-3 text-sm text-danger">Some lines receive more than is still to come.</p>}
       <div className="mt-4">
         <button onClick={receive} disabled={entries.length === 0 || tooMany} className={btn}>Receive stock</button>
       </div>
@@ -477,7 +477,7 @@ function Stocktakes() {
             </label>
           }
         >
-          <p className="mb-3 text-sm text-slate-600">
+          <p className="mb-3 text-sm text-muted">
             Enter what is physically on the shelf. Leave a product blank if it has not been counted yet. Completing the
             count sets stock to the numbers entered, and each change is recorded in the stock ledger.
           </p>
@@ -501,12 +501,12 @@ function Stocktakes() {
           <div className="mt-4 flex flex-wrap gap-2">
             <button onClick={saveCounts} disabled={!hasEntries} className={btnGhost}>Save counts</button>
             <button onClick={complete} disabled={!hasCounts} className={btn}>Complete count</button>
-            <button onClick={cancelCount} className="rounded-lg px-3 py-1.5 text-sm text-red-600 underline">Cancel count</button>
+            <button onClick={cancelCount} className="rounded-lg px-3 py-1.5 text-sm text-danger underline">Cancel count</button>
           </div>
         </Card>
       ) : (
         <Card title="Start a stocktake">
-          <p className="mb-3 text-sm text-slate-600">
+          <p className="mb-3 text-sm text-muted">
             A count lists every tracked product with the stock it shows now. Only one count can be open per branch.
           </p>
           <div className="flex flex-wrap gap-2">
@@ -582,7 +582,7 @@ function Transfers({ branchId }: { branchId: string }) {
               change(`/api/v1/transfers/${t.id}/cancel`, "Transfer cancelled and stock returned");
             }
           }}
-          className="mr-3 text-sm text-red-600 underline"
+          className="mr-3 text-sm text-danger underline"
         >
           Cancel
         </button>,
@@ -623,7 +623,7 @@ function Transfers({ branchId }: { branchId: string }) {
             </button>
           }
         >
-          <p className="mb-3 text-sm text-slate-600">
+          <p className="mb-3 text-sm text-muted">
             Stock leaves this branch when you send a transfer, and is added when the receiving branch receives it.
           </p>
           <Table head={["Number", "From → to", "Status", "Items", "Sent", "Actions"]} rows={rows} />

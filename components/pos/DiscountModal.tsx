@@ -43,13 +43,13 @@ export function DiscountModal({
 
   return (
     <Modal title={title} onClose={onClose}>
-      <p className="mb-3 text-sm text-slate-500">{hint}</p>
+      <p className="mb-3 text-sm text-muted">{hint}</p>
       <div className="mb-3 grid grid-cols-2 gap-2">
         {(["percent", "amount"] as const).map((m) => (
           <button
             key={m}
             onClick={() => { setMode(m); setError(null); }}
-            className={`rounded-lg border py-2 text-sm font-semibold ${mode === m ? "border-[var(--brand)] bg-[var(--brand)] text-white" : "border-slate-300"}`}
+            className={`rounded-lg border py-2 text-sm font-semibold ${mode === m ? "border-[var(--brand)] bg-[var(--brand)] text-white" : "border-line-strong"}`}
           >
             {m === "percent" ? "Percentage (%)" : "Amount"}
           </button>
@@ -63,11 +63,11 @@ export function DiscountModal({
         inputMode="decimal"
         placeholder={mode === "percent" ? "e.g. 10" : "e.g. 1.00"}
         aria-label={mode === "percent" ? "Percentage" : "Amount"}
-        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-lg"
+        className="w-full rounded-lg border border-line-strong px-3 py-2 text-lg"
       />
-      {error && <p role="alert" className="mt-2 text-sm text-red-600">{error}</p>}
+      {error && <p role="alert" className="mt-2 text-sm text-danger">{error}</p>}
       <div className="mt-4 grid grid-cols-2 gap-2">
-        <button onClick={() => onApply({ amount: 0, percent: 0 })} className="rounded-lg border border-slate-300 py-2.5 font-semibold">Remove discount</button>
+        <button onClick={() => onApply({ amount: 0, percent: 0 })} className="rounded-lg border border-line-strong py-2.5 font-semibold">Remove discount</button>
         <button onClick={submit} className="rounded-lg bg-[var(--brand)] py-2.5 font-semibold text-white">Apply discount</button>
       </div>
     </Modal>

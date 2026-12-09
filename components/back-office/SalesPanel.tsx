@@ -163,7 +163,7 @@ export function SalesPanel({ role }: { role: Role }) {
             <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Receipt number" className={input} aria-label="Receipt number" />
             <button onClick={() => run(loadSales)} className={btn}>Search</button>
           </div>
-          {error && <p role="alert" className="mb-3 text-sm text-red-600">{error}</p>}
+          {error && <p role="alert" className="mb-3 text-sm text-danger">{error}</p>}
           {message && <p role="status" className="mb-3 text-sm text-green-700">{message}</p>}
           <Table
             head={["Receipt", "When", "Cashier", "Customer", "Total", "Status", ""]}
@@ -186,11 +186,11 @@ export function SalesPanel({ role }: { role: Role }) {
       {selected && (
         <div className="xl:col-span-2">
           <Card title={`Receipt ${selected.receiptNumber}`}>
-            <p className="mb-3 text-sm text-slate-600">
+            <p className="mb-3 text-sm text-muted">
               Status: <strong>{selected.status}</strong>
               {selected.statusReason ? ` (${selected.statusReason})` : ""} · Refunded {fmt(selected.refundedTotal)} of {fmt(selected.grandTotal)}
             </p>
-            {selected.invoiceNumber && <p className="mb-3 text-sm text-slate-600">Invoice: <strong>{selected.invoiceNumber}</strong></p>}
+            {selected.invoiceNumber && <p className="mb-3 text-sm text-muted">Invoice: <strong>{selected.invoiceNumber}</strong></p>}
             {selected.status === "COMPLETED" && (
               <button onClick={printInvoice} className={`${btnGhost} mb-3`}>
                 {selected.invoiceNumber ? "Print invoice" : "Create and print invoice"}
@@ -211,7 +211,7 @@ export function SalesPanel({ role }: { role: Role }) {
                     onChange={(e) =>
                       setRefundQty((r) => ({ ...r, [i.id]: Math.min(Number(e.target.value) || 0, i.quantity - i.refundedQty) }))
                     }
-                    className="w-20 rounded border border-slate-300 px-2 py-1"
+                    className="w-20 rounded border border-line-strong px-2 py-1"
                     aria-label={`Return quantity for ${i.productName}`}
                   />
                 ) : "—",
@@ -220,7 +220,7 @@ export function SalesPanel({ role }: { role: Role }) {
             {selected.refunds.length > 0 && (
               <div className="mt-4 text-sm">
                 <div className="font-semibold">Refund history</div>
-                <ul className="mt-1 space-y-1 text-slate-600">
+                <ul className="mt-1 space-y-1 text-muted">
                   {selected.refunds.map((r) => (
                     <li key={r.id}>
                       {new Date(r.createdAt).toLocaleString()} · {fmt(r.amount)} by {r.method.replace("_", " ").toLowerCase()}
@@ -246,12 +246,12 @@ export function SalesPanel({ role }: { role: Role }) {
                   <button
                     onClick={voidSale}
                     disabled={!reasonOk || selected.status !== "COMPLETED"}
-                    className="rounded-lg border border-red-300 px-4 py-2 text-sm font-semibold text-red-700 disabled:opacity-40"
+                    className="rounded-lg border border-red-300 px-4 py-2 text-sm font-semibold text-danger disabled:opacity-40"
                   >
                     Void sale
                   </button>
                 </div>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-muted">
                   Refunds and voids need an open shift and are recorded against your login. A void is only possible in the sale&apos;s own shift and only before anything is refunded.
                 </p>
               </div>

@@ -280,6 +280,286 @@ async function main() {
   r = await cashier.post("/api/v1/auth/pin-switch", { pin: "9999" });
   check("unknown PIN is refused (401)", r.status === 401, r);
 
+  // ---------- CRM: leads, pipeline, activities, convert ----------
+  // A fresh cashier login: the `cashier` client above was switched to the admin identity by the PIN test.
+  const cashierCrm = new Client("cashier-crm");
+  await cashierCrm.post("/api/v1/auth/login", { email: "cashier@example.com", password: "ChangeMeNow!2026" });
+  r = await cashierCrm.get("/api/v1/crm/leads");
+  check("cashier cannot read the CRM pipeline (403)", r.status === 403, r);
+
+  r = await admin.get("/api/v1/auth/me");
+  const adminId = r.data.id;
+  r = await admin.post("/api/v1/crm/leads", { name: "Ada Buyer", company: "Harbour Cafe", title: "Coffee for 40 staff", expectedRevenue: 250000, source: "Referral" });
+  check("admin creates a lead in the New stage (201)", r.status === 201 && r.data.stage === "NEW", r);
+  check("a new lead defaults to 10% and is owned by its creator", r.data?.probability === 10 && r.data?.ownerId === adminId, r.data);
+  const leadA = r.data;
+  r = await admin.post("/api/v1/crm/leads", { name: "Ben Supplier", title: "Espresso machine", expectedRevenue: 90000, stage: "WON" });
+  check("a lead created as Won is closed at 100%", r.status === 201 && r.data.probability === 100 && r.data.closedAt !== null, r);
+  r = await admin.post("/api/v1/crm/leads", { name: "X", title: "Nope" });
+  check("a lead with a one-letter name is refused", r.status >= 400 && r.status < 500, r);
+
+  r = await admin.patch(`/api/v1/crm/leads/${leadA.id}`, { stage: "QUALIFIED" });
+  check("moving to Qualified sets the stage default of 25%", r.status === 200 && r.data.stage === "QUALIFIED" && r.data.probability === 25, r);
+  r = await admin.patch(`/api/v1/crm/leads/${leadA.id}`, { stage: "PROPOSITION", probability: 40 });
+  check("an explicit probability overrides the stage default", r.data?.probability === 40, r);
+  r = await admin.patch(`/api/v1/crm/leads/${leadA.id}`, { stage: "LOST" });
+  check("moving to Lost closes the lead at 0%", r.data?.closedAt && r.data?.probability === 0, r);
+  r = await admin.patch(`/api/v1/crm/leads/${leadA.id}`, { stage: "QUALIFIED" });
+  check("reopening a lost lead clears closedAt", r.data?.closedAt === null && r.data?.stage === "QUALIFIED", r);
+
+  r = await admin.get("/api/v1/crm/leads?stage=QUALIFIED");
+  check("the stage filter returns only leads in that stage", r.status === 200 && r.data.length >= 1 && r.data.every((l) => l.stage === "QUALIFIED"), r);
+  r = await admin.get("/api/v1/crm/leads?q=harbour");
+  check("search matches the company name, case-insensitively", r.status === 200 && r.data.some((l) => l.id === leadA.id), r.data);
+  r = await admin.get("/api/v1/crm/leads/does-not-exist");
+  check("an unknown lead is 404", r.status === 404, r);
+  r = await admin.post("/api/v1/crm/leads", { name: "Cy Owner", title: "Test", ownerId: "not-a-real-user" });
+  check("assigning a lead to a user outside the business is refused (422)", r.status === 422, r);
+
+  const future = new Date(Date.now() + 86400000 * 3).toISOString();
+  r = await admin.post("/api/v1/crm/activities", { leadId: leadA.id, type: "CALL", summary: "Ring about the tasting", dueAt: future });
+  check("an activity is added to a lead (201, open)", r.status === 201 && r.data.done === false, r);
+  const actFuture = r.data;
+  r = await admin.post("/api/v1/crm/activities", { leadId: leadA.id, type: "MEETING", summary: "Overdue walkthrough", dueAt: "2020-01-01T10:00:00.000Z" });
+  check("a past-due activity is accepted", r.status === 201, r);
+  const actPast = r.data;
+  r = await admin.get("/api/v1/crm/activities?scope=overdue");
+  check("the overdue list shows the past-due activity only", r.status === 200 && r.data.some((a) => a.id === actPast.id) && !r.data.some((a) => a.id === actFuture.id), r);
+  r = await admin.patch(`/api/v1/crm/activities/${actPast.id}`, { done: true });
+  check("marking an activity done records doneAt", r.status === 200 && r.data.done === true && r.data.doneAt !== null, r);
+  r = await admin.get("/api/v1/crm/activities?scope=overdue");
+  check("a done activity leaves the overdue list", !r.data.some((a) => a.id === actPast.id), r);
+  r = await admin.get(`/api/v1/crm/leads/${leadA.id}`);
+  check("the lead detail lists its activities", r.status === 200 && r.data.activities.length === 2, r);
+  r = await admin.del(`/api/v1/crm/activities/${actFuture.id}`);
+  check("an activity can be deleted", r.status === 200, r);
+
+  r = await cashierCrm.post(`/api/v1/crm/leads/${leadA.id}/convert`, {});
+  check("a cashier cannot convert a lead (403)", r.status === 403, r);
+  r = await admin.post(`/api/v1/crm/leads/${leadA.id}/convert`, {});
+  check("converting a lead creates a customer named after the company (201)", r.status === 201 && r.data.customer.name === "Harbour Cafe" && r.data.lead.customerId === r.data.customer.id, r);
+  r = await admin.post(`/api/v1/crm/leads/${leadA.id}/convert`, {});
+  check("converting the same lead twice is refused (409)", r.status === 409, r);
+  r = await admin.get("/api/v1/crm/owners");
+  check("the owners list holds active staff with names and roles only", r.status === 200 && r.data.length >= 2 && r.data.every((u) => u.name && u.role && !("email" in u) && !("passwordHash" in u)), r);
+
+  // ---------- Accounting: chart, journal, reversal, reports ----------
+  r = await cashierCrm.get("/api/v1/accounts");
+  check("cashier cannot read the chart of accounts (403)", r.status === 403, r);
+  r = await admin.post("/api/v1/accounts/standard-chart", {});
+  check("admin creates the standard chart (201, 15 accounts)", r.status === 201 && r.data.created === 15, r);
+  r = await admin.post("/api/v1/accounts/standard-chart", {});
+  check("the standard chart is refused once accounts exist (409)", r.status === 409, r);
+  r = await admin.get("/api/v1/accounts");
+  const codes = (r.data ?? []).map((a) => a.code);
+  check("the chart is listed in code order", r.status === 200 && codes.length === 15 && codes.every((c, i) => i === 0 || c > codes[i - 1]), codes);
+  const acct = Object.fromEntries((r.data ?? []).map((a) => [a.code, a.id]));
+  r = await admin.post("/api/v1/accounts", { code: "1000", name: "Duplicate cash", type: "ASSET" });
+  check("a duplicate account code is refused (409)", r.status === 409, r);
+  r = await admin.post("/api/v1/accounts", { code: "bad code!", name: "Odd", type: "ASSET" });
+  check("an account code with spaces is refused", r.status >= 400 && r.status < 500, r);
+  r = await admin.post("/api/v1/accounts", { code: "1300", name: "Petty cash", type: "ASSET" });
+  check("a new account can be added to the chart (201)", r.status === 201 && r.data.code === "1300", r);
+
+  r = await admin.post("/api/v1/journal", { entryDate: "2026-06-01", memo: "Unbalanced test", lines: [
+    { accountId: acct["1000"], debit: 1000 }, { accountId: acct["4000"], credit: 900 }] });
+  check("an unbalanced entry is refused", r.status >= 400 && r.status < 500, r);
+  r = await admin.post("/api/v1/journal", { entryDate: "2026-06-01", memo: "Both sides test", lines: [
+    { accountId: acct["1000"], debit: 500, credit: 500 }, { accountId: acct["4000"], credit: 0 }] });
+  check("a line with both a debit and a credit is refused", r.status >= 400 && r.status < 500, r);
+
+  r = await admin.post("/api/v1/journal", { entryDate: "2026-06-01", memo: "Cash sales", lines: [
+    { accountId: acct["1000"], debit: 50000 }, { accountId: acct["4000"], credit: 50000 }] });
+  check("a balanced sales entry posts (201)", r.status === 201 && r.data.number > 0, r);
+  const saleEntry = r.data;
+  r = await admin.post("/api/v1/journal", { entryDate: "2026-06-05", memo: "June rent", lines: [
+    { accountId: acct["6000"], debit: 20000 }, { accountId: acct["1000"], credit: 20000 }] });
+  check("a rent entry posts and takes the next entry number", r.status === 201 && r.data.number === saleEntry.number + 1, r);
+
+  r = await admin.patch(`/api/v1/accounts/${acct["4100"]}`, { isArchived: true });
+  check("an account can be archived", r.status === 200 && r.data.isArchived === true, r);
+  r = await admin.post("/api/v1/journal", { entryDate: "2026-06-02", memo: "To archived", lines: [
+    { accountId: acct["1000"], debit: 100 }, { accountId: acct["4100"], credit: 100 }] });
+  check("an archived account cannot take new entries (422)", r.status === 422, r);
+  await admin.patch(`/api/v1/accounts/${acct["4100"]}`, { isArchived: false });
+
+  r = await admin.get("/api/v1/accounting/reports?report=trial-balance&from=2026-06-01&to=2026-06-30");
+  check("the June trial balance balances", r.status === 200 && r.data.balanced === true && r.data.totalDebit === 70000 && r.data.totalCredit === 70000, r);
+  r = await admin.get("/api/v1/accounting/reports?report=profit-loss&from=2026-06-01&to=2026-06-30");
+  check("the June profit and loss shows 30000 net profit", r.status === 200 && r.data.totalIncome === 50000 && r.data.totalExpenses === 20000 && r.data.netProfit === 30000, r);
+  r = await admin.get("/api/v1/accounting/reports?report=ledger&accountId=" + acct["1000"] + "&from=2026-06-01&to=2026-06-30");
+  check("the cash ledger carries a running balance", r.status === 200 && r.data.rows.length === 2 && r.data.rows[0].balance === 50000 && r.data.rows[1].balance === 30000 && r.data.closing === 30000, r);
+
+  r = await admin.post(`/api/v1/journal/${saleEntry.id}/reverse`, {});
+  check("a posted entry can be reversed (201)", r.status === 201 && r.data.reversesId === saleEntry.id && r.data.memo.startsWith("Reversal of JE-"), r);
+  const reversalEntry = r.data;
+  r = await admin.post(`/api/v1/journal/${saleEntry.id}/reverse`, {});
+  check("reversing the same entry twice is refused (409)", r.status === 409, r);
+  r = await admin.post(`/api/v1/journal/${reversalEntry.id}/reverse`, {});
+  check("a reversal cannot be reversed (409)", r.status === 409, r);
+  r = await admin.get("/api/v1/accounting/reports?report=balance-sheet&asOf=2099-12-31");
+  check("the whole-book balance sheet balances after a reversal", r.status === 200 && r.data.balanced === true && r.data.totalAssets === -20000, r);
+  r = await admin.get("/api/v1/accounting/reports?report=ledger&accountId=" + acct["1000"] + "&from=2000-01-01&to=2099-12-31");
+  check("the cash ledger closes at -20000 once the sale is reversed", r.status === 200 && r.data.closing === -20000 && r.data.rows.length === 3, r);
+
+  r = await cashierCrm.get("/api/v1/journal");
+  check("cashier cannot read the journal (403)", r.status === 403, r);
+  r = await admin.get("/api/v1/accounting/reports?report=trial-balance&from=2026-06-30&to=2026-06-01");
+  check("a report with the from date after the to date is refused (400)", r.status === 400, r);
+  r = await admin.get("/api/v1/accounting/reports?report=nonsense&from=2026-06-01&to=2026-06-30");
+  check("an unknown report is refused (400)", r.status === 400, r);
+  r = await admin.get("/api/v1/accounting/reports?report=balance-sheet");
+  check("the balance sheet needs an as-of date (400)", r.status === 400, r);
+
+  // ---------- HR: employees, attendance, leave ----------
+  r = await cashierCrm.get("/api/v1/hr/employees");
+  check("cashier cannot list employee records (403)", r.status === 403, r);
+  r = await cashierCrm.get("/api/v1/auth/me");
+  const cashierUserId = r.data.id;
+  r = await admin.post("/api/v1/hr/employees", { name: "Casey Cashier", userId: cashierUserId, jobTitle: "Cashier", startDate: "2026-01-05" });
+  check("admin creates an employee linked to the cashier login (201)", r.status === 201 && r.data.userId === cashierUserId, r);
+  const casey = r.data;
+  r = await admin.post("/api/v1/hr/employees", { name: "Morgan Manager", email: "" });
+  check("admin creates an unlinked employee; a blank email is stored as none", r.status === 201 && r.data.email === null, r);
+  const morgan = r.data;
+  r = await admin.post("/api/v1/hr/employees", { name: "Second Casey", userId: cashierUserId });
+  check("one login cannot be linked to two employees (409)", r.status === 409, r);
+  r = await admin.post("/api/v1/hr/employees", { name: "Ghost", userId: "not-a-user" });
+  check("linking to a login outside the business is refused (422)", r.status === 422, r);
+
+  r = await admin.post("/api/v1/hr/leave-types", { name: "Annual leave", daysPerYear: 10 });
+  check("admin creates a leave type (201)", r.status === 201 && r.data.daysPerYear === 10, r);
+  const annual = r.data;
+  r = await admin.post("/api/v1/hr/leave-types", { name: "Archive me", daysPerYear: 2 });
+  const archiveMe = r.data;
+  r = await cashierCrm.get("/api/v1/hr/leave-types");
+  check("cashier sees the active leave types", r.status === 200 && r.data.some((t) => t.id === annual.id), r);
+
+  r = await admin.post("/api/v1/hr/attendance/check-in", {});
+  check("a login with no employee record cannot check in (422)", r.status === 422, r);
+  r = await cashierCrm.post("/api/v1/hr/attendance/check-in", {});
+  check("the cashier checks in (201, not yet out)", r.status === 201 && r.data.checkOut === null, r);
+  r = await cashierCrm.post("/api/v1/hr/attendance/check-in", {});
+  check("a second check-in the same day is refused (409)", r.status === 409, r);
+  r = await cashierCrm.post("/api/v1/hr/attendance/check-out", {});
+  check("the cashier checks out (200)", r.status === 200 && r.data.checkOut !== null, r);
+  r = await cashierCrm.post("/api/v1/hr/attendance/check-out", {});
+  check("a second check-out is refused (409)", r.status === 409, r);
+  r = await cashierCrm.get("/api/v1/hr/attendance?from=2000-01-01&to=2099-12-31");
+  check("the cashier sees only their own attendance", r.status === 200 && r.data.length === 1 && r.data[0].employee.id === casey.id, r);
+  r = await admin.get("/api/v1/hr/attendance?from=2000-01-01&to=2099-12-31");
+  check("admin sees the attendance record", r.status === 200 && r.data.length >= 1, r);
+  r = await admin.get("/api/v1/hr/attendance?from=2026-06-30&to=2026-06-01");
+  check("attendance with the from date after the to date is refused (400)", r.status === 400, r);
+
+  r = await cashierCrm.post("/api/v1/hr/leave-requests", { leaveTypeId: annual.id, startDate: "2026-06-08", endDate: "2026-06-10", reason: "Family wedding" });
+  check("the cashier requests three days of leave (201, pending)", r.status === 201 && r.data.days === 3 && r.data.status === "PENDING", r);
+  const reqOne = r.data;
+  r = await cashierCrm.post("/api/v1/hr/leave-requests", { leaveTypeId: annual.id, startDate: "2026-06-09", endDate: "2026-06-11" });
+  check("an overlapping request is refused (409)", r.status === 409, r);
+  r = await cashierCrm.post("/api/v1/hr/leave-requests", { leaveTypeId: annual.id, startDate: "2026-06-12", endDate: "2026-06-11" });
+  check("a request ending before it starts is refused (4xx)", r.status >= 400 && r.status < 500, r);
+  r = await cashierCrm.post("/api/v1/hr/leave-requests", { leaveTypeId: annual.id, startDate: "2026-06-20", endDate: "2026-06-20", employeeId: morgan.id });
+  check("the cashier cannot request leave for someone else (403)", r.status === 403, r);
+  r = await cashierCrm.patch(`/api/v1/hr/leave-requests/${reqOne.id}`, { decision: "APPROVE" });
+  check("the cashier cannot approve their own leave (403)", r.status === 403, r);
+  r = await admin.patch(`/api/v1/hr/leave-requests/${reqOne.id}`, { decision: "APPROVE" });
+  check("admin approves the request (200, decided by admin)", r.status === 200 && r.data.status === "APPROVED" && r.data.decidedById, r);
+  r = await admin.patch(`/api/v1/hr/leave-requests/${reqOne.id}`, { decision: "APPROVE" });
+  check("an approved request cannot be decided again (409)", r.status === 409, r);
+  r = await admin.get("/api/v1/hr/leave-balances?year=2026");
+  const caseyRow = (r.data ?? []).find((x) => x.employeeId === casey.id && x.leaveTypeId === annual.id);
+  check("the balance shows 10 allowed, 3 taken, 7 left", r.status === 200 && caseyRow?.allowance === 10 && caseyRow?.taken === 3 && caseyRow?.remaining === 7, caseyRow);
+
+  r = await admin.post("/api/v1/hr/leave-requests", { leaveTypeId: annual.id, startDate: "2026-07-01", endDate: "2026-07-10", employeeId: casey.id });
+  check("a 10-day request is filed for the cashier (201)", r.status === 201 && r.data.days === 10, r);
+  const big = r.data;
+  r = await admin.patch(`/api/v1/hr/leave-requests/${big.id}`, { decision: "APPROVE" });
+  check("approval is refused when the balance is too low (422)", r.status === 422, r);
+  r = await admin.patch(`/api/v1/hr/leave-requests/${big.id}`, { decision: "REFUSE" });
+  check("refusing without a reason is refused (4xx)", r.status >= 400 && r.status < 500, r);
+  r = await admin.patch(`/api/v1/hr/leave-requests/${big.id}`, { decision: "REFUSE", note: "Too many days this quarter" });
+  check("admin refuses with a reason (200)", r.status === 200 && r.data.status === "REFUSED" && r.data.decisionNote, r);
+
+  r = await cashierCrm.post("/api/v1/hr/leave-requests", { leaveTypeId: annual.id, startDate: "2026-08-03", endDate: "2026-08-03" });
+  const oneDay = r.data;
+  r = await cashierCrm.patch(`/api/v1/hr/leave-requests/${oneDay.id}`, { decision: "CANCEL" });
+  check("the cashier cancels their own pending request (200)", r.status === 200 && r.data.status === "CANCELLED", r);
+  r = await cashierCrm.patch(`/api/v1/hr/leave-requests/${reqOne.id}`, { decision: "CANCEL" });
+  check("the cashier cannot cancel an approved request (403)", r.status === 403, r);
+  r = await cashierCrm.get("/api/v1/hr/leave-requests");
+  check("the cashier sees only their own leave requests", r.status === 200 && r.data.length === 3 && r.data.every((x) => x.employee.id === casey.id), r);
+
+  r = await admin.patch(`/api/v1/hr/employees/${morgan.id}`, { isActive: false });
+  check("an employee can be deactivated", r.status === 200 && r.data.isActive === false, r);
+  r = await admin.post("/api/v1/hr/leave-requests", { leaveTypeId: annual.id, startDate: "2026-09-01", endDate: "2026-09-01", employeeId: morgan.id });
+  check("leave cannot be requested for a deactivated employee (422)", r.status === 422, r);
+  await admin.patch(`/api/v1/hr/employees/${morgan.id}`, { isActive: true });
+
+  r = await admin.patch(`/api/v1/hr/leave-types/${archiveMe.id}`, { isArchived: true });
+  check("a leave type can be archived", r.status === 200 && r.data.isArchived === true, r);
+  r = await cashierCrm.get("/api/v1/hr/leave-types");
+  check("archived leave types are hidden from the cashier", r.status === 200 && !r.data.some((t) => t.id === archiveMe.id), r);
+  r = await cashierCrm.post("/api/v1/hr/leave-requests", { leaveTypeId: archiveMe.id, startDate: "2026-10-01", endDate: "2026-10-01" });
+  check("an archived leave type cannot be requested (422)", r.status === 422, r);
+  r = await admin.get("/api/v1/hr/employees");
+  check("admin lists the employee records", r.status === 200 && r.data.length >= 2, r);
+
+  // ---------- Projects: projects, tasks, board stages ----------
+  r = await cashierCrm.get("/api/v1/projects");
+  check("cashier cannot read projects (403)", r.status === 403, r);
+  r = await admin.post("/api/v1/projects", { name: "Website refresh", description: "Spring update" });
+  check("admin creates a project (201)", r.status === 201 && r.data.isArchived === false, r);
+  const proj = r.data;
+  r = await admin.post("/api/v1/projects", { name: "X" });
+  check("a one-letter project name is refused (4xx)", r.status >= 400 && r.status < 500, r);
+
+  r = await admin.post("/api/v1/tasks", { projectId: proj.id, title: "Write the copy", priority: "HIGH", dueDate: "2026-06-01" });
+  check("a task is created in To do with its priority and due date", r.status === 201 && r.data.stage === "TODO" && r.data.priority === "HIGH" && r.data.completedAt === null, r);
+  const taskA = r.data;
+  r = await admin.post("/api/v1/tasks", { projectId: proj.id, title: "Pick photos", stage: "DONE" });
+  check("a task created as Done records when it was completed", r.status === 201 && r.data.completedAt !== null, r);
+  const taskB = r.data;
+  r = await admin.post("/api/v1/tasks", { projectId: "no-such-project", title: "Orphan" });
+  check("a task for an unknown project is refused (404)", r.status === 404, r);
+
+  r = await admin.patch(`/api/v1/tasks/${taskA.id}`, { stage: "DOING" });
+  check("moving a task to In progress keeps it open", r.status === 200 && r.data.stage === "DOING" && r.data.completedAt === null, r);
+  r = await admin.patch(`/api/v1/tasks/${taskA.id}`, { stage: "DONE" });
+  check("moving a task to Done records completion", r.status === 200 && r.data.completedAt !== null, r);
+  r = await admin.patch(`/api/v1/tasks/${taskA.id}`, { stage: "REVIEW" });
+  check("reopening a task from Done clears completion", r.status === 200 && r.data.completedAt === null, r);
+  const me = await admin.get("/api/v1/auth/me");
+  r = await admin.patch(`/api/v1/tasks/${taskA.id}`, { assigneeId: "not-a-user" });
+  check("assigning a task to someone outside the business is refused (422)", r.status === 422, r);
+  r = await admin.patch(`/api/v1/tasks/${taskA.id}`, { assigneeId: me.data.id });
+  check("a task can be assigned to a staff member", r.status === 200 && r.data.assigneeId === me.data.id, r);
+
+  r = await admin.get(`/api/v1/tasks?projectId=${proj.id}`);
+  check("the project lists its two tasks", r.status === 200 && r.data.length === 2, r);
+  r = await admin.get(`/api/v1/tasks?projectId=${proj.id}&assigneeId=${me.data.id}`);
+  check("the assignee filter narrows the tasks", r.status === 200 && r.data.length === 1 && r.data[0].id === taskA.id, r);
+  r = await admin.get("/api/v1/tasks");
+  check("listing tasks without a project is refused (400)", r.status === 400, r);
+  r = await cashierCrm.get(`/api/v1/tasks?projectId=${proj.id}`);
+  check("cashier cannot read tasks (403)", r.status === 403, r);
+
+  r = await admin.get("/api/v1/projects");
+  const card = (r.data ?? []).find((p) => p.id === proj.id);
+  check("the project shows 1 open and 1 done task", card?.openTasks === 1 && card?.doneTasks === 1, card);
+  r = await admin.patch(`/api/v1/projects/${proj.id}`, { isArchived: true });
+  check("a project can be archived", r.status === 200 && r.data.isArchived === true, r);
+  r = await admin.get("/api/v1/projects");
+  check("archived projects are hidden by default", !(r.data ?? []).some((p) => p.id === proj.id), r);
+  r = await admin.post("/api/v1/tasks", { projectId: proj.id, title: "Late add" });
+  check("tasks cannot be added to an archived project (422)", r.status === 422, r);
+  await admin.patch(`/api/v1/projects/${proj.id}`, { isArchived: false });
+
+  r = await admin.del(`/api/v1/tasks/${taskB.id}`);
+  check("a task can be deleted", r.status === 200, r);
+  r = await admin.get(`/api/v1/tasks?projectId=${proj.id}`);
+  check("the deleted task is gone", r.status === 200 && r.data.length === 1, r);
+
   r = await admin.post("/api/v1/auth/logout", {});
   check("logout succeeds", r.status === 200);
   const afterLogout = await admin.post("/api/v1/auth/refresh", {});

@@ -36,13 +36,13 @@ export function EmailReceipt({ saleId }: { saleId: string }) {
           onChange={(e) => setTo(e.target.value)}
           placeholder="Email this receipt to…"
           aria-label="Customer email for the receipt"
-          className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm"
+          className="flex-1 rounded-lg border border-line-strong px-3 py-2 text-sm"
         />
-        <button disabled={busy || !to.trim()} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold disabled:opacity-50">
+        <button disabled={busy || !to.trim()} className="rounded-lg border border-line-strong px-4 py-2 text-sm font-semibold disabled:opacity-50">
           {busy ? "Sending…" : "Email"}
         </button>
       </div>
-      {note && <p className={`text-sm ${note.ok ? "text-green-700" : "text-red-600"}`}>{note.text}</p>}
+      {note && <p className={`text-sm ${note.ok ? "text-green-700" : "text-danger"}`}>{note.text}</p>}
     </form>
   );
 }
