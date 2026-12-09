@@ -7,6 +7,9 @@ import { Card, Table, input, btn, btnGhost, useAction } from "./shared";
 import { Modal } from "../pos/Modal";
 import { Receipt, type ReceiptData } from "../pos/Receipt";
 
+import { brandVars, DEFAULT_BRAND } from "../../lib/color";
+import { EmailSettings } from "./EmailSettings";
+
 type Role = "ADMIN" | "MANAGER" | "CASHIER";
 type User = { id: string; name: string; email: string; role: Role; isActive: boolean; branchId: string; hasPin: boolean };
 type Branch = { id: string; name: string; code: string; address: string | null; phone: string | null };
@@ -14,7 +17,7 @@ type Business = {
   id: string; name: string; taxId: string | null; currencySymbol: string; receiptHeader: string | null;
   receiptFooter: string | null; tagline: string | null; about: string | null; phone: string | null; email: string | null;
   address: string | null; timezone: string; logoUrl: string | null; defaultTaxRate: string | number; branches: Branch[];
-  brandFont: BrandFontKey; receiptFont: ReceiptFontKey; receiptPaperWidth: number; receiptAutoPrint: boolean;
+  brandFont: BrandFontKey; brandColor: string; receiptFont: ReceiptFontKey; receiptPaperWidth: number; receiptAutoPrint: boolean;
   allowNegativeStock: boolean; allowOfflinePinSwitch: boolean;
 };
 
@@ -33,6 +36,7 @@ export function StaffSettings({ role }: { role: Role }) {
   // Controlled branding and receipt fields, so the receipt preview updates as the admin changes them.
   const [logoUrl, setLogoUrl] = useState<string | null>(null);
   const [brandFont, setBrandFont] = useState<BrandFontKey>("system");
+  const [brandColor, setBrandColor] = useState(DEFAULT_BRAND);
   const [receiptFont, setReceiptFont] = useState<ReceiptFontKey>("mono");
   const [paperWidth, setPaperWidth] = useState<58 | 80>(80);
   const [autoPrint, setAutoPrint] = useState(false);
@@ -49,6 +53,7 @@ export function StaffSettings({ role }: { role: Role }) {
     setBiz(b);
     setLogoUrl(b.logoUrl);
     setBrandFont(b.brandFont);
+    setBrandColor(b.brandColor);
     setReceiptFont(b.receiptFont);
     setPaperWidth(b.receiptPaperWidth === 58 ? 58 : 80);
     setAutoPrint(b.receiptAutoPrint);
@@ -84,6 +89,13 @@ export function StaffSettings({ role }: { role: Role }) {
     // Load once on mount; later changes reload explicitly.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Preview the brand colour across the admin screens as it is picked. Saving makes it permanent.
+  useEffect(() => {
+    for (const [name, value] of Object.entries(brandVars(brandColor))) {
+      document.documentElement.style.setProperty(name, value);
+    }
+  }, [brandColor]);
 
   const branchName = (id: string) => biz?.branches.find((b) => b.id === id)?.name ?? "—";
 
@@ -133,6 +145,7 @@ export function StaffSettings({ role }: { role: Role }) {
           defaultTaxRate: Number(f.get("defaultTaxRate") ?? 0),
           logoUrl,
           brandFont,
+          brandColor,
           receiptFont,
           receiptPaperWidth: paperWidth,
           receiptAutoPrint: autoPrint,
@@ -286,6 +299,22 @@ export function StaffSettings({ role }: { role: Role }) {
                     {Object.entries(BRAND_FONTS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
                   </select>
                 </label>
+                <div>
+                  <span className="block text-sm">Brand colour</span>
+                  <div className="mt-1 flex flex-wrap items-center gap-3">
+                    <input
+                      type="color"
+                      value={brandColor}
+                      onChange={(e) => setBrandColor(e.target.value)}
+                      disabled={!isAdmin}
+                      aria-label="Brand colour"
+                      className="h-9 w-14 cursor-pointer rounded border border-slate-300 bg-white p-1 disabled:cursor-not-allowed"
+                    />
+                    <span className="rounded-lg px-4 py-2 text-sm font-semibold text-white" style={{ background: brandColor }}>Sample button</span>
+                    <code className="text-xs text-slate-500">{brandColor}</code>
+                  </div>
+                  <span className="mt-1 block text-xs text-slate-500">Buttons, headers and links in the POS, back office and website. Choose a fairly dark colour so the white text stays readable.</span>
+                </div>
                 <label>Phone<input name="phone" defaultValue={biz.phone ?? ""} className={`${input} mt-1`} disabled={!isAdmin} /></label>
                 <label>Email<input name="email" type="email" defaultValue={biz.email ?? ""} className={`${input} mt-1`} disabled={!isAdmin} /></label>
                 <label className="md:col-span-2">Address<input name="address" defaultValue={biz.address ?? ""} className={`${input} mt-1`} disabled={!isAdmin} /></label>
@@ -363,6 +392,7 @@ export function StaffSettings({ role }: { role: Role }) {
           {isAdmin && <button className={`${btn} xl:col-span-2`}>Save business profile</button>}
         </form>
       )}
+      {isAdmin && <EmailSettings />}
 
       {editing && biz && (
         <UserEditModal

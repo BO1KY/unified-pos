@@ -8,6 +8,8 @@ import { RECEIPT_FONTS, type ReceiptFontKey } from "../../lib/fonts";
 
 export type ReceiptData = {
   receiptNumber: string;
+  // Set once the sale is on the server, so the till can email the receipt. Offline sales have none yet.
+  saleId?: string;
   createdAt: string;
   businessName: string;
   logoUrl?: string | null;

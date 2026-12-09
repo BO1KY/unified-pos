@@ -16,6 +16,7 @@ import { PaymentModal, type PaymentLine } from "./PaymentModal";
 import { OpenShiftModal, CloseShiftModal, CashMovementModal, XReportModal } from "./ShiftModals";
 import { Modal } from "./Modal";
 import { Receipt, type ReceiptData } from "./Receipt";
+import { EmailReceipt } from "./EmailReceipt";
 import { BRAND_FONTS, type BrandFontKey, type ReceiptFontKey } from "../../lib/fonts";
 
 type Shift = { id: string; openingFloat: number };
@@ -223,8 +224,8 @@ export function PosTerminal() {
     };
 
     try {
-      const sale = await api<{ receiptNumber: string }>("/api/v1/sales", { body });
-      setReceipt({ ...baseReceipt, receiptNumber: sale.receiptNumber });
+      const sale = await api<{ id: string; receiptNumber: string }>("/api/v1/sales", { body });
+      setReceipt({ ...baseReceipt, receiptNumber: sale.receiptNumber, saleId: sale.id });
       if (business.receiptAutoPrint) window.setTimeout(() => window.print(), 300);
     } catch (err) {
       if (err instanceof NetworkError) {
@@ -461,6 +462,7 @@ export function PosTerminal() {
       {receipt && (
         <Modal title="Sale complete" wide onClose={() => setReceipt(null)}>
           <div className="max-h-[60vh] overflow-y-auto"><Receipt r={receipt} /></div>
+          {receipt.saleId && <EmailReceipt saleId={receipt.saleId} />}
           <div className="mt-4 flex gap-2">
             <button onClick={() => window.print()} className="flex-1 rounded-lg bg-slate-800 py-2.5 font-semibold text-white">Print receipt</button>
             <button onClick={() => setReceipt(null)} className="flex-1 rounded-lg bg-[var(--brand)] py-2.5 font-semibold text-white">New sale</button>

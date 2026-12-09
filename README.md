@@ -1,14 +1,18 @@
 # Unified Store: Website + POS + Back Office
 
-One Next.js (App Router) + Prisma + PostgreSQL application serving:
+The staff system (POS, back office and API): one Next.js (App Router) + Prisma + PostgreSQL application. The
+website is a separate project (`website/`), or the business's existing site can embed the store widget. Both use
+the public API below and never touch the database.
 
 | Path | Who | What |
 |---|---|---|
-| `/`, `/products`, `/about`, `/contact` | Public | Storefront, public catalogue (price + availability only), contact form |
+| `/` | Anyone | Redirects to staff sign-in |
 | `/login` | Staff | Signs in and routes by role: cashiers to `/app/pos`, managers and admins to `/app/back-office` |
-| `/app/pos` | Cashiers | Touch/keyboard POS, shift guard, holds, discounts, split payments, offline queue, 80mm receipt |
-| `/app/back-office` | Managers, admins | Dashboard, inventory, stock ledger, sales and refunds, shifts, reports (CSV/PDF), customers and suppliers, staff and settings |
-| `/api/v1/*` | All clients | JSON API with role checks on every route |
+| `/app/pos` | Cashiers | Touch/keyboard POS, shift guard, holds, discounts, split payments, offline queue, 80mm receipt, receipt by email |
+| `/app/back-office` | Managers, admins | Dashboard, inventory, purchasing (orders, stocktakes, transfers), stock ledger, sales and refunds, shifts, reports (CSV/PDF), customers and suppliers, staff and settings |
+| `/api/v1/public/*`, `/api/v1/inquiries` | Anyone | Public catalogue, business profile and contact form. Read-only data, CORS-enabled for other sites |
+| `/embed.js` | Existing websites | Drop-in store widget (products and contact form) for any page |
+| `/api/v1/*` | Staff | JSON API with role checks on every route |
 
 ## Quick start (local, Docker)
 
@@ -57,6 +61,7 @@ npm run dev
 
 Admins set these under **Staff & settings**:
 
+- **Brand colour**. One colour drives the POS, the back office, the website and the store widget. Buttons use white text, so the app refuses colours too light for that to read. Changes show on the next page load.
 - **Logo** (PNG, JPEG, WebP or GIF, up to 300 KB). Shown in the website header, the POS header and on receipts.
 - **Currency symbol**. Used on the POS, receipts, website and back office.
 - **Website & POS font** and **receipt font**. Only system font stacks are used, so nothing is downloaded and the look is the same offline.
@@ -64,6 +69,40 @@ Admins set these under **Staff & settings**:
 - **Auto-print**. Opens the print dialog after each sale, including offline sales.
 
 **Choosing a printer:** a web page cannot pick a printer silently. When the print dialog opens, the cashier chooses the receipt printer, sets the paper size to match the width, and sets margins to none. Browsers usually remember these per printer. Direct ESC/POS printing to a USB or network thermal printer needs a small print agent on the till computer; it is not included.
+
+## Email
+
+Email is set up in `.env`, not in the app, so the SMTP password is never stored in the database or sent to a browser:
+
+```
+SMTP_HOST=smtp.example.com
+SMTP_PORT=587
+SMTP_USER=orders@example.com
+SMTP_PASS=your-app-password
+SMTP_FROM="Your Shop <orders@example.com>"
+```
+
+Restart the app after changing `.env`. Leave `SMTP_HOST` empty to switch email off. For Gmail or Microsoft 365, use an app password. Email is used for:
+
+- **Website enquiries.** The business email is notified and can reply straight to the customer. The message is saved first, so a mail failure never loses it.
+- **Receipts.** On the till, after a sale, the cashier can email the receipt to a customer. The receipt shows the same totals the till shows.
+
+Admins check the set-up under **Staff & settings → Email**, which also sends a test message. Without SMTP, enquiries are still saved in the back office, and receipts cannot be emailed.
+
+## Website and existing sites
+
+The storefront and any existing website read the same public API. Nothing in them needs the database.
+
+- **Separate website.** Run the `website/` project on the same server (see `website/README.md`). It reads the catalogue and profile from the ERP over the API.
+- **Existing website.** Add two lines to any page, and the products and contact form appear, styled in the business's brand colour:
+
+  ```html
+  <div id="shop"></div>
+  <script src="https://YOUR-ERP-DOMAIN/embed.js" data-target="#shop" data-view="both"></script>
+  ```
+
+  `data-view` is `products`, `contact` or `both`. The widget draws inside a shadow root, so the host site's CSS cannot change it.
+- **Build your own.** The public endpoints are `GET /api/v1/public/business`, `GET /api/v1/public/products?q=` and `POST /api/v1/inquiries`. They send `Access-Control-Allow-Origin: *`, use no cookies, and never return cost prices, tax IDs or exact stock counts.
 
 ## Business rules
 
@@ -100,7 +139,7 @@ Admins set these under **Staff & settings**:
 Two suites run against a running app. Both create real sales, customers, staff and shifts, so run them only against a freshly seeded database, never a live till.
 
 - `scripts/api-test.mjs` (89 checks) covers login and refresh rotation, role permissions, the shift guard, sales and split tender, idempotent resend, offline sync, refunds, voids, stock, customer accounts, reports and staff management.
-- `scripts/scenario-test.mjs` (144 checks) plays out small-business days: a café taking cash, card and split payments, with cash paid out for a delivery and put back from the safe, then X and Z reads; a regular on account with a credit limit; archiving a customer who has paid off their tab; a shop that stops selling below zero stock; a second branch with its own staff and receipt numbers; purchasing (orders sent, part and short deliveries, costs updated, a stocktake that finds a surplus and a shortage, and transfers received and cancelled between branches); a till that goes offline and syncs numbered receipts; PIN switching while offline; PIN lockout; and a cash-up that must balance to the cent.
+- `scripts/scenario-test.mjs` (162 checks) plays out small-business days: a café taking cash, card and split payments, with cash paid out for a delivery and put back from the safe, then X and Z reads; a regular on account with a credit limit; archiving a customer who has paid off their tab; a shop that stops selling below zero stock; a second branch with its own staff and receipt numbers; purchasing (orders sent, part and short deliveries, costs updated, a stocktake that finds a surplus and a shortage, and transfers received and cancelled between branches); a till that goes offline and syncs numbered receipts; PIN switching while offline; PIN lockout; and a cash-up that must balance to the cent. It also checks the brand colour (refused when too light, staff only), the public profile and its CORS headers, website enquiries (saved, and bad input answered cleanly), and the email set-up (refused with SMTP unset; checks that send mail are skipped when SMTP is configured).
 
 Both suites assume a fresh seed. The login and PIN throttles are stored in the database for 15 minutes, and the API suite triggers them on purpose, so reseed between the two suites:
 

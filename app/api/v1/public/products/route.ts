@@ -1,5 +1,5 @@
 import { prisma } from "../../../../../lib/db";
-import { ok, route } from "../../../../../lib/http";
+import { ok, publicPreflight, route } from "../../../../../lib/http";
 
 // Public catalogue: only items flagged for the website. Never returns cost or exact stock counts.
 export const GET = route(async (req) => {
@@ -29,4 +29,6 @@ export const GET = route(async (req) => {
       inStock: p.stock.reduce((s, r) => s + r.quantity, 0) > 0,
     })),
   );
-});
+}, { cors: true });
+
+export const OPTIONS = publicPreflight;

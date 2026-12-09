@@ -14,3 +14,6 @@ build*.log
 api-test-*.out
 scenario-test-*.out
 drift-check.txt
+
+# Optional website project (its own repository, see its README)
+website/

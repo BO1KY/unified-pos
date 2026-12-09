@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isHexColor, isReadableWithWhite } from "./color";
 
 const cents = z.number().int().nonnegative();
 
@@ -169,6 +170,11 @@ const isValidTimezone = (tz: string) => {
 export const businessUpdateSchema = z.object({
   name: z.string().min(1).max(200).optional(),
   taxId: z.string().max(60).optional().nullable(),
+  brandColor: z
+    .string()
+    .refine(isHexColor, "Use a 6-digit colour such as #0a7fc7")
+    .refine(isReadableWithWhite, "Pick a darker colour so the white button text stays readable")
+    .optional(),
   currencySymbol: z.string().max(4).optional(),
   receiptHeader: z.string().max(500).optional().nullable(),
   receiptFooter: z.string().max(500).optional().nullable(),
@@ -217,3 +223,7 @@ export const customerPaymentSchema = z.object({
 });
 
 export const categoryUpdateSchema = z.object({ name: z.string().trim().min(1).max(100) });
+
+// Email. A receipt goes to the address the cashier types; a test goes to the given address or the business email.
+export const receiptEmailSchema = z.object({ to: z.string().trim().email().max(200) });
+export const mailTestSchema = z.object({ to: z.string().trim().email().max(200).optional() });

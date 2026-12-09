@@ -531,6 +531,60 @@ async function main() {
   check("transfers and receipts appear in the stock ledger", r.data.some((x) => x.movementType === "TRANSFER" && x.quantityChange === -3) && r.data.some((x) => x.movementType === "PURCHASE_RECEIPT"), r.data?.length);
 
   // ---------------------------------------------------------------------------------------------
+  section("Brand colour, public profile and email set-up");
+  r = await admin.req("PATCH", "/api/v1/business", { brandColor: "#ffffff" });
+  check("a near-white brand colour is refused: the white button text would be unreadable", r.status === 422, r);
+  r = await admin.req("PATCH", "/api/v1/business", { brandColor: "blue" });
+  check("a colour name is refused: hex only", r.status === 422, r);
+  r = await cashier.req("PATCH", "/api/v1/business", { brandColor: "#123456" });
+  check("cashier cannot change the brand colour", r.status === 403, r);
+  r = await admin.req("PATCH", "/api/v1/business", { brandColor: "#7a3e9d" });
+  check("admin saves a dark brand colour", r.status === 200 && r.data.brandColor === "#7a3e9d", r);
+  r = await cashier.get("/api/v1/business");
+  check("the saved colour is what the till reads", r.data.brandColor === "#7a3e9d", r);
+
+  const publicRes = await fetch(BASE + "/api/v1/public/business", { headers: { origin: "https://existing-site.test" } });
+  const publicJson = await publicRes.json();
+  check("the public profile allows any site to read it (CORS)", publicRes.headers.get("access-control-allow-origin") === "*", [...publicRes.headers.keys()]);
+  check("the public profile carries the brand colour and name", publicJson.data?.brandColor === "#7a3e9d" && typeof publicJson.data?.name === "string", publicJson);
+  check("the public profile leaves out the tax ID and receipt settings", publicJson.data && !("taxId" in publicJson.data) && !("receiptFooter" in publicJson.data), publicJson.data && Object.keys(publicJson.data));
+  const rootRes = await fetch(BASE + "/", { redirect: "manual" });
+  check("the ERP root sends visitors to staff sign-in (no storefront inside the ERP)", rootRes.status >= 300 && rootRes.status < 400 && (rootRes.headers.get("location") ?? "").endsWith("/login"), rootRes.status);
+  const embedRes = await fetch(BASE + "/embed.js");
+  check("the store widget for existing websites is served", embedRes.status === 200 && (await embedRes.text()).includes("data-target"), embedRes.status);
+  const preflight = await fetch(BASE + "/api/v1/inquiries", { method: "OPTIONS" });
+  check("an enquiry form on another site can pass the browser's preflight check", preflight.status === 204 && preflight.headers.get("access-control-allow-origin") === "*", preflight.status);
+  const enquiry = await fetch(BASE + "/api/v1/inquiries", {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: "https://existing-site.test" },
+    body: JSON.stringify({ name: "Web Visitor", email: "visitor@example.com", message: "Do you deliver on Sundays?" }),
+  });
+  check("an enquiry from another site is saved and answered with CORS headers", enquiry.status === 201 && enquiry.headers.get("access-control-allow-origin") === "*", enquiry.status);
+  const badEnquiry = await fetch(BASE + "/api/v1/inquiries", {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: "https://existing-site.test" },
+    body: JSON.stringify({ name: "", email: "not-an-email", message: "x" }),
+  });
+  check("a bad enquiry gets a readable error that another site can show", badEnquiry.status === 422 && badEnquiry.headers.get("access-control-allow-origin") === "*", badEnquiry.status);
+
+  r = await admin.get("/api/v1/settings/email");
+  const mailOn = r.data?.configured === true;
+  check("email status is visible to the admin and never shows the SMTP password", r.status === 200 && !JSON.stringify(r.data).includes("SMTP_PASS") && !("pass" in (r.data ?? {})), r);
+  r = await cashier.get("/api/v1/settings/email");
+  check("cashier cannot read the email settings", r.status === 403, r);
+  const someSale = (await cashier.get("/api/v1/sales")).data?.[0];
+  r = await cashier.post(`/api/v1/sales/${someSale.id}/email`, { to: "not-an-address" });
+  check("a receipt cannot be emailed to something that is not an address", r.status === 422, r);
+  if (mailOn) {
+    console.log("SKIP: SMTP is configured here, so the checks that would send mail are not run");
+  } else {
+    r = await admin.post("/api/v1/settings/email/test", {});
+    check("a test email is refused until SMTP is set up", r.status === 422, r);
+    r = await cashier.post(`/api/v1/sales/${someSale.id}/email`, { to: "customer@example.com" });
+    check("a receipt email is refused until SMTP is set up, and the sale is unchanged", r.status === 422 && /not set up/.test(r.error?.message ?? ""), r);
+  }
+
+  // ---------------------------------------------------------------------------------------------
   section("Till goes offline: numbered receipts from a reserved block");
   r = await cashier.post("/api/v1/pos/receipt-block", {});
   check("till reserves a block of 25 receipt numbers", r.status === 201 && r.data.to - r.data.from + 1 === 25, r);

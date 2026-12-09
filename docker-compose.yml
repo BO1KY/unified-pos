@@ -25,6 +25,9 @@ services:
         condition: service_healthy
     expose:
       - "3000"
+    networks:
+      - default
+      - storefront
 
   caddy:
     image: caddy:2-alpine
@@ -36,10 +39,19 @@ services:
       - "443:443"
     environment:
       DOMAIN: ${DOMAIN:-localhost}
+      SITE_DOMAIN: ${SITE_DOMAIN:-site.localhost}
+    networks:
+      - default
+      - storefront
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
+
+networks:
+  # Shared with the optional website stack (website/docker-compose.yml). Caddy reaches the website through it.
+  storefront:
+    name: storefront
 
 volumes:
   pgdata:

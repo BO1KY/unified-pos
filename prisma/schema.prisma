@@ -89,6 +89,7 @@ model Business {
   tagline        String?
   defaultTaxRate Decimal  @default(0) @map("default_tax_rate") @db.Decimal(5, 2)
   brandFont         String   @default("system") @map("brand_font")
+  brandColor        String   @default("#0a7fc7") @map("brand_color")
   receiptFont       String   @default("mono") @map("receipt_font")
   receiptPaperWidth Int      @default(80) @map("receipt_paper_width")
   receiptAutoPrint  Boolean  @default(false) @map("receipt_auto_print")

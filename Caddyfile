@@ -1,7 +1,19 @@
-# Caddy obtains and renews HTTPS certificates automatically when DOMAIN is a public hostname.
+# Caddy obtains and renews HTTPS certificates automatically when a domain is a public hostname.
+
+# The staff app (POS, back office) and the API.
 {$DOMAIN:localhost} {
 	encode zstd gzip
 	reverse_proxy app:3000
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+}
+
+# The optional storefront from website/. If that stack is not running, this address returns a gateway error.
+{$SITE_DOMAIN:site.localhost} {
+	encode zstd gzip
+	reverse_proxy site:3000
 	header {
 		Strict-Transport-Security "max-age=31536000"
 		-Server

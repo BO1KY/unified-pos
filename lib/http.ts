@@ -26,21 +26,44 @@ export async function requireSession(roles?: Role[]): Promise<Session> {
 
 type Handler<C> = (req: Request, ctx: C) => Promise<NextResponse>;
 
+// Public endpoints are called by other websites (the storefront, the embed widget, a merged site).
+// They use no cookies and return only public data, so any origin may read them.
+export const PUBLIC_CORS: Record<string, string> = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type",
+  "Access-Control-Max-Age": "600",
+};
+
+// Answers the browser's preflight check for a public endpoint.
+export function publicPreflight() {
+  return new NextResponse(null, { status: 204, headers: PUBLIC_CORS });
+}
+
+function errorResponse(err: unknown): NextResponse {
+  if (err instanceof ApiError) return fail(err.status, err.message, err.details);
+  if (err instanceof ZodError) return fail(422, "Validation failed", err.flatten());
+  if (err instanceof Prisma.PrismaClientKnownRequestError) {
+    if (err.code === "P2002") return fail(409, "A record with this value already exists");
+    if (err.code === "P2025") return fail(404, "Record not found");
+  }
+  console.error("[api]", err);
+  return fail(500, "Internal server error");
+}
+
 // Wraps a route handler so thrown errors become consistent JSON responses.
-export function route<C = unknown>(handler: Handler<C>): Handler<C> {
+// With { cors: true } every response, errors included, carries the public CORS headers, so another
+// site's script can read the message instead of a network error.
+export function route<C = unknown>(handler: Handler<C>, opts: { cors?: boolean } = {}): Handler<C> {
   return async (req, ctx) => {
+    let res: NextResponse;
     try {
-      return await handler(req, ctx);
+      res = await handler(req, ctx);
     } catch (err) {
-      if (err instanceof ApiError) return fail(err.status, err.message, err.details);
-      if (err instanceof ZodError) return fail(422, "Validation failed", err.flatten());
-      if (err instanceof Prisma.PrismaClientKnownRequestError) {
-        if (err.code === "P2002") return fail(409, "A record with this value already exists");
-        if (err.code === "P2025") return fail(404, "Record not found");
-      }
-      console.error("[api]", err);
-      return fail(500, "Internal server error");
+      res = errorResponse(err);
     }
+    if (opts.cors) for (const [k, v] of Object.entries(PUBLIC_CORS)) res.headers.set(k, v);
+    return res;
   };
 }
 
