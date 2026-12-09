@@ -2,6 +2,8 @@ import { z } from "zod";
 import { isHexColor, isReadableWithWhite } from "./color";
 
 const cents = z.number().int().nonnegative();
+// Hundredths of a percent: 1000 = 10%, 10000 = 100%.
+const percent = z.number().int().nonnegative().max(10000);
 
 export const loginSchema = z.object({
   email: z.string().email(),
@@ -46,6 +48,7 @@ export const saleLineSchema = z.object({
   quantity: z.number().int().positive(),
   unitPrice: cents.optional(),
   discount: cents.optional(),
+  discountPercent: percent.optional(),
 });
 
 export const paymentSchema = z.object({
@@ -60,6 +63,7 @@ export const saleCreateSchema = z.object({
   items: z.array(saleLineSchema).min(1).max(200),
   payments: z.array(paymentSchema).min(1).max(10),
   cartDiscount: cents.optional(),
+  cartDiscountPercent: percent.optional(),
   offlineCreatedAt: z.coerce.date().nullable().optional(),
   // Offline sales only: the cashier who was switched to on the till, and the receipt number
   // taken from the till's reserved block. The server checks both before using them.
@@ -74,6 +78,7 @@ const cartLineSchema = z.object({
   productId: z.string().min(1),
   quantity: z.number().int().positive().max(1_000_000),
   discount: cents.optional(),
+  discountPercent: percent.optional(),
 });
 const cartItems = z
   .array(cartLineSchema)
@@ -85,12 +90,14 @@ export const heldSaleSchema = z.object({
   label: z.string().trim().max(60).optional().nullable(),
   items: cartItems,
   cartDiscount: cents.optional(),
+  cartDiscountPercent: percent.optional(),
   customerId: z.string().nullable().optional(),
 });
 
 export const quoteCreateSchema = z.object({
   items: cartItems,
   cartDiscount: cents.optional(),
+  cartDiscountPercent: percent.optional(),
   customerId: z.string().nullable().optional(),
   notes: z.string().trim().max(500).optional().nullable(),
 });
@@ -190,6 +197,17 @@ export const partySchema = z.object({
   taxId: z.string().max(60).optional().nullable(),
   contact: z.string().max(200).optional().nullable(),
   creditLimit: cents.optional(),
+});
+
+// Customers can have a default discount for lines without their own. Suppliers cannot.
+// PERCENT is hundredths of a percent (1000 = 10%); FIXED is cents off each unit. See lib/pricing.ts.
+export const customerCreateSchema = partySchema.extend({
+  discountKind: z.enum(["PERCENT", "FIXED"]).nullable().optional(),
+  discountValue: z.number().int().min(0).max(100_000_000).optional(),
+});
+
+export const customerUpdateSchema = customerCreateSchema.partial().extend({
+  isArchived: z.boolean().optional(),
 });
 
 export const inquirySchema = z.object({

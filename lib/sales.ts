@@ -4,7 +4,7 @@ import type { Session } from "./auth";
 import { ApiError } from "./http";
 import { acceptOfflineReceiptNumber, nextReceiptNumber } from "./receipts";
 import { moveStock } from "./stock";
-import { priceCart } from "./pricing";
+import { priceCart, type CustomerDiscount } from "./pricing";
 
 type Tx = Parameters<Parameters<PrismaClient["$transaction"]>[0]>[0];
 
@@ -13,7 +13,9 @@ export type SaleLineInput = {
   quantity: number;
   // Only honoured for offline-created sales (see createSale). Online sales always use server prices.
   unitPrice?: number;
+  // Cents off the line, or hundredths of a percent off it. Never both.
   discount?: number;
+  discountPercent?: number;
 };
 
 export type PaymentInput = { method: PaymentLineMethod; amount: number };
@@ -25,6 +27,7 @@ export type CreateSaleInput = {
   items: SaleLineInput[];
   payments: PaymentInput[];
   cartDiscount?: number;
+  cartDiscountPercent?: number;
   offlineCreatedAt?: Date | null;
   // Offline sales only (see createSale).
   cashierId?: string | null;
@@ -90,6 +93,7 @@ export async function createSale(session: Session, input: CreateSaleInput) {
   // request is ignored, so a quote cannot change between offer and payment. Tax is worked out at today's rate.
   let items = input.items;
   let cartDiscount = input.cartDiscount;
+  let cartDiscountPercent = input.cartDiscountPercent;
   let customerId = input.customerId ?? null;
   if (input.quoteId) {
     const quote = await prisma.quote.findFirst({
@@ -104,15 +108,24 @@ export async function createSale(session: Session, input: CreateSaleInput) {
       discount: l.discountAmount,
     }));
     cartDiscount = 0;
+    cartDiscountPercent = 0;
     customerId = customerId ?? quote.customerId;
   }
 
+  // The customer's default discount applies to lines without a discount of their own. It is worked out here
+  // for online sales only. An offline sale already carries its customer default in its line discounts, as the
+  // till charged it, so the server does not re-derive it from settings that may have changed since.
+  // Quotes keep the discounts they were offered with.
+  let customerDiscount: CustomerDiscount = null;
   if (customerId) {
     const customer = await prisma.customer.findFirst({
       where: { id: customerId, businessId: session.businessId, isArchived: false },
-      select: { id: true },
+      select: { id: true, discountKind: true, discountValue: true },
     });
     if (!customer) throw new ApiError(422, "Customer not found or archived");
+    if (!isOffline && !input.quoteId && customer.discountKind) {
+      customerDiscount = { kind: customer.discountKind, value: customer.discountValue };
+    }
   }
 
   const productIds = [...new Set(items.map((i) => i.productId))];
@@ -124,7 +137,12 @@ export async function createSale(session: Session, input: CreateSaleInput) {
 
   // Price each line. Online: server price, except for quotes, which keep their agreed prices.
   // Offline sync: the price the customer was charged.
-  const priced = priceCart(items, byId, { honourUnitPrice: isOffline || Boolean(input.quoteId), cartDiscount });
+  const priced = priceCart(items, byId, {
+    honourUnitPrice: isOffline || Boolean(input.quoteId),
+    cartDiscount,
+    cartDiscountPercent,
+    customerDiscount,
+  });
   const finalLines = priced.lines;
   const { subtotal, taxTotal, discountTotal, grandTotal } = priced;
 

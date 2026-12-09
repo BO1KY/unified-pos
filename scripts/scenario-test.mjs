@@ -872,6 +872,186 @@ async function main() {
     check("a deleted expense is gone", r.status === 404, r);
   }
 
+  // ---------------------------------------------------------------------------------------------
+  {
+    // Discounts: a customer's default, a percentage or an amount on a line, and a percentage on the cart.
+    // Expected figures are worked out here from the seed prices, the way the till and the server both do it.
+    section("Phase 2: customer default discounts, line and cart percentages");
+    const openShift = (await cashier.get("/api/v1/shifts/current")).data;
+    const pct = (amount, hundredths) => Math.round((amount * hundredths) / 10000);
+    const rateE = Number(espresso.taxRate);
+    const rateC = Number(croissant.taxRate);
+    // One line as the server records it: the discount comes off the gross, then tax on what is left.
+    const lineOf = (p, qty, discount) => {
+      const gross = p.sellingPrice * qty;
+      const net = gross - Math.min(discount, gross);
+      const tax = taxOn(net, Number(p.taxRate));
+      return { discount: gross - net, net, tax, total: net + tax };
+    };
+
+    r = await admin.post("/api/v1/customers", { name: "Club Ten Percent", discountKind: "PERCENT", discountValue: 1000 });
+    check("a customer can have a percentage default discount", r.status === 201 && r.data.discountKind === "PERCENT" && r.data.discountValue === 1000, r);
+    const pctCust = r.data;
+    r = await admin.post("/api/v1/customers", { name: "Staff Fifty Cents", discountKind: "FIXED", discountValue: 50 });
+    check("a customer can have an amount default discount", r.status === 201 && r.data.discountKind === "FIXED" && r.data.discountValue === 50, r);
+    const fixCust = r.data;
+    r = await admin.post("/api/v1/customers", { name: "Over Hundred", discountKind: "PERCENT", discountValue: 10001 });
+    check("a percentage default cannot be more than 100%", r.status === 422, r);
+    r = await admin.post("/api/v1/customers", { name: "Unknown Kind", discountKind: "BOGUS", discountValue: 5 });
+    check("an unknown default discount type is refused", r.status === 422, r);
+    r = await admin.patch(`/api/v1/customers/${pctCust.id}`, { discountKind: "PERCENT", discountValue: 10001 });
+    check("a percentage default cannot be more than 100% when editing", r.status === 422, r);
+
+    // The customer's default applies to a line with no discount of its own.
+    const d2 = lineOf(espresso, 2, pct(espresso.sellingPrice * 2, 1000));
+    r = await cashier.post("/api/v1/sales", {
+      clientSaleUuid: randomUUID(), shiftId: openShift.id, customerId: pctCust.id,
+      items: [{ productId: espresso.id, quantity: 2 }],
+      payments: [{ method: "CARD", amount: d2.total }],
+    });
+    check("a customer's default percentage comes off a line with no discount of its own", r.status === 201 && r.data.discountTotal === d2.discount && r.data.grandTotal === d2.total, { expected: d2, got: r.data });
+
+    // A line's own discount replaces the default.
+    const own = lineOf(espresso, 1, 100);
+    r = await cashier.post("/api/v1/sales", {
+      clientSaleUuid: randomUUID(), shiftId: openShift.id, customerId: pctCust.id,
+      items: [{ productId: espresso.id, quantity: 1, discount: 100 }],
+      payments: [{ method: "CARD", amount: own.total }],
+    });
+    check("a line's own amount discount replaces the customer's default", r.status === 201 && r.data.discountTotal === 100, r);
+
+    // A line's own percentage replaces the default too.
+    const linePct = lineOf(espresso, 1, pct(espresso.sellingPrice, 2500));
+    r = await cashier.post("/api/v1/sales", {
+      clientSaleUuid: randomUUID(), shiftId: openShift.id, customerId: pctCust.id,
+      items: [{ productId: espresso.id, quantity: 1, discountPercent: 2500 }],
+      payments: [{ method: "CARD", amount: linePct.total }],
+    });
+    check("a line's own percentage replaces the customer's default", r.status === 201 && r.data.discountTotal === linePct.discount, { expected: linePct.discount, got: r.data?.discountTotal });
+
+    // An amount default is cents off each unit, so 3 units take 3 x 0.50 off.
+    const fix3 = lineOf(espresso, 3, 50 * 3);
+    r = await cashier.post("/api/v1/sales", {
+      clientSaleUuid: randomUUID(), shiftId: openShift.id, customerId: fixCust.id,
+      items: [{ productId: espresso.id, quantity: 3 }],
+      payments: [{ method: "CARD", amount: fix3.total }],
+    });
+    check("an amount default is taken off each unit", r.status === 201 && r.data.discountTotal === fix3.discount, { expected: fix3.discount, got: r.data?.discountTotal });
+
+    // Walk-in sales get no default.
+    r = await cashier.post("/api/v1/sales", {
+      clientSaleUuid: randomUUID(), shiftId: openShift.id,
+      items: [{ productId: espresso.id, quantity: 1 }],
+      payments: [{ method: "CARD", amount: lineOf(espresso, 1, 0).total }],
+    });
+    check("a walk-in sale gets no default discount", r.status === 201 && r.data.discountTotal === 0, r);
+
+    // A line cannot carry both a percentage and an amount, and neither can the cart.
+    r = await cashier.post("/api/v1/sales", {
+      clientSaleUuid: randomUUID(), shiftId: openShift.id,
+      items: [{ productId: espresso.id, quantity: 1, discount: 100, discountPercent: 1000 }],
+      payments: [{ method: "CARD", amount: 999999 }],
+    });
+    check("a line cannot have both a percentage and an amount", r.status === 422, r);
+    r = await cashier.post("/api/v1/sales", {
+      clientSaleUuid: randomUUID(), shiftId: openShift.id,
+      items: [{ productId: espresso.id, quantity: 1 }],
+      cartDiscount: 100, cartDiscountPercent: 1000,
+      payments: [{ method: "CARD", amount: 999999 }],
+    });
+    check("the cart cannot have both a percentage and an amount", r.status === 422, r);
+
+    // A percentage on the cart is taken off the net after line discounts, shared across lines by weight.
+    const gE = espresso.sellingPrice * 2;
+    const gC = croissant.sellingPrice * 1;
+    const netAll = gE + gC;
+    const cartDisc = pct(netAll, 1000);
+    const shareE = Math.floor((cartDisc * gE) / netAll);
+    const shareC = Math.floor((cartDisc * gC) / netAll);
+    const shareEFinal = shareE + (cartDisc - shareE - shareC); // the rounding remainder goes to the first line
+    const cartTotal = (gE - shareEFinal) + taxOn(gE - shareEFinal, rateE) + (gC - shareC) + taxOn(gC - shareC, rateC);
+    r = await cashier.post("/api/v1/sales", {
+      clientSaleUuid: randomUUID(), shiftId: openShift.id,
+      items: [{ productId: espresso.id, quantity: 2 }, { productId: croissant.id, quantity: 1 }],
+      cartDiscountPercent: 1000,
+      payments: [{ method: "CARD", amount: cartTotal }],
+    });
+    check("a cart percentage is shared across the lines and recorded in full", r.status === 201 && r.data.discountTotal === cartDisc && r.data.grandTotal === cartTotal, { expected: { cartDisc, cartTotal }, got: r.data });
+
+    // Held carts keep their percentages and their customer.
+    r = await cashier.post("/api/v1/held-sales", {
+      items: [{ productId: espresso.id, quantity: 1, discountPercent: 1000 }],
+      cartDiscountPercent: 500,
+      customerId: pctCust.id,
+    });
+    check("a held cart keeps its percentages and customer", r.status === 201 && r.data.payload.items[0].discountPercent === 1000 && r.data.payload.cartDiscountPercent === 500 && r.data.payload.customerId === pctCust.id, r);
+    const heldPct = r.data;
+    r = await cashier.post(`/api/v1/held-sales/${heldPct.id}/recall`);
+    check("a recalled cart returns its percentages", r.status === 200 && r.data.payload.items[0].discountPercent === 1000 && r.data.payload.cartDiscountPercent === 500, r);
+
+    // A quote takes the default when it is made. The default is removed afterwards, and the quote still sells at its offered price.
+    const qd = pct(espresso.sellingPrice, 1000);
+    const qNet = espresso.sellingPrice - qd;
+    const qTotal = qNet + taxOn(qNet, rateE);
+    r = await cashier.post("/api/v1/quotes", { items: [{ productId: espresso.id, quantity: 1 }], customerId: pctCust.id });
+    check("a quote takes the customer's default discount", r.status === 201 && r.data.discountTotal === qd && r.data.grandTotal === qTotal, { expected: { qd, qTotal }, got: r.data });
+    const qPct = r.data;
+    r = await admin.patch(`/api/v1/customers/${pctCust.id}`, { discountKind: null });
+    check("a customer's default discount can be removed", r.status === 200 && r.data.discountKind === null && r.data.discountValue === 0, r);
+    r = await cashier.post("/api/v1/sales", {
+      clientSaleUuid: randomUUID(), shiftId: openShift.id,
+      items: [{ productId: espresso.id, quantity: 1 }],
+      payments: [{ method: "CARD", amount: qTotal }],
+      quoteId: qPct.id,
+    });
+    check("a quote sells at the discount it was offered with, even after the default is removed", r.status === 201 && r.data.discountTotal === qd && r.data.grandTotal === qTotal, r);
+    r = await admin.patch(`/api/v1/customers/${pctCust.id}`, { discountKind: "PERCENT", discountValue: 1000 });
+    check("the percentage default is restored", r.status === 200 && r.data.discountKind === "PERCENT", r);
+
+    // Offline: the till charged the default and sends it with the line. The server does not look the customer's
+    // settings up again, so changing the default afterwards cannot change the sale.
+    r = await admin.patch(`/api/v1/customers/${fixCust.id}`, { discountKind: "FIXED", discountValue: 200 });
+    check("the default can be changed while the till is offline", r.status === 200 && r.data.discountValue === 200, r);
+    // Sale A: the till wrote the default (50 each, so 100 on two units) into the line. The default is now 200.
+    // Sale B: the till sent no discount on its line. The server must not add today's default offline.
+    const offA = lineOf(espresso, 2, 50 * 2);
+    const offB = lineOf(espresso, 1, 0);
+    r = await cashier.post("/api/v1/pos/sync", {
+      sales: [
+        {
+          clientSaleUuid: randomUUID(),
+          customerId: fixCust.id,
+          items: [{ productId: espresso.id, quantity: 2, unitPrice: espresso.sellingPrice, discount: 100, discountPercent: 0 }],
+          payments: [{ method: "CARD", amount: offA.total }],
+          offlineCreatedAt: new Date().toISOString(),
+        },
+        {
+          clientSaleUuid: randomUUID(),
+          customerId: fixCust.id,
+          items: [{ productId: espresso.id, quantity: 1, unitPrice: espresso.sellingPrice, discount: 0, discountPercent: 0 }],
+          payments: [{ method: "CARD", amount: offB.total }],
+          offlineCreatedAt: new Date().toISOString(),
+        },
+      ],
+    });
+    check("offline sales with their customer's discounts are synced", r.status === 200 && r.data.results.every((x) => x.status === "synced"), r);
+    // The sales list's "to" is an instant, so it runs to tomorrow's midnight to take in everything from today.
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const tomorrowIso = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+    r = await admin.get(`/api/v1/sales?from=${todayIso}&to=${tomorrowIso}`);
+    const todaysSales = r.data ?? [];
+    const saleA = todaysSales.find((s) => s.customerId === fixCust.id && s.grandTotal === offA.total && s.discountTotal === 100);
+    check("the offline sale keeps the discount the till charged", Boolean(saleA), { expected: { discount: 100, total: offA.total } });
+    const saleB = todaysSales.find((s) => s.customerId === fixCust.id && s.grandTotal === offB.total && s.discountTotal === 0);
+    check("the server does not add today's default to an offline sale", Boolean(saleB), { expected: { discount: 0, total: offB.total } });
+    r = await admin.patch(`/api/v1/customers/${fixCust.id}`, { discountKind: "FIXED", discountValue: 50 });
+
+    // The default is shown on the customer list.
+    r = await cashier.get("/api/v1/customers");
+    const listed = r.data?.find((c) => c.id === fixCust.id);
+    check("the customer list shows each customer's default discount", listed?.discountKind === "FIXED" && listed?.discountValue === 50, listed);
+  }
+
   section("PIN lockout: wrong PINs are throttled");
   let lastStatus = 0;
   for (let i = 0; i < 10; i++) {

@@ -1,7 +1,8 @@
 import { prisma } from "../../../../../lib/db";
 import { ApiError, ok, readJson, requireSession, route } from "../../../../../lib/http";
-import { partyUpdateSchema } from "../../../../../lib/schemas";
+import { customerUpdateSchema } from "../../../../../lib/schemas";
 import { can } from "../../../../../lib/rbac";
+import { assertCustomerDiscount } from "../../../../../lib/pricing";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -24,9 +25,12 @@ export const PATCH = route<Ctx>(async (req, { params }) => {
   const session = await requireSession();
   if (!can.manageCustomers(session.role)) throw new ApiError(403, "Forbidden");
   const { id } = await params;
-  const body = partyUpdateSchema.parse(await readJson(req));
+  const body = customerUpdateSchema.parse(await readJson(req));
   const existing = await prisma.customer.findFirst({ where: { id, businessId: session.businessId } });
   if (!existing) throw new ApiError(404, "Customer not found");
+  const discountKind = body.discountKind !== undefined ? body.discountKind : existing.discountKind;
+  const discountValue = body.discountValue !== undefined ? body.discountValue : existing.discountValue;
+  assertCustomerDiscount(discountKind, discountValue);
   if (body.creditLimit !== undefined && body.creditLimit < existing.creditBalance) {
     throw new ApiError(422, "Credit limit cannot be lower than the balance currently owed");
   }
@@ -45,6 +49,8 @@ export const PATCH = route<Ctx>(async (req, { params }) => {
         email: body.email,
         taxId: body.taxId,
         creditLimit: body.creditLimit,
+        discountKind,
+        discountValue: discountKind ? discountValue : 0,
         isArchived: body.isArchived,
       },
     }),

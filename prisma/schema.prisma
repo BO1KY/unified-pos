@@ -83,6 +83,13 @@ enum QuoteStatus {
   CANCELLED
 }
 
+// How a customer's default discount is worked out. PERCENT stores hundredths of a percent (1000 = 10%).
+// FIXED stores cents off each unit.
+enum DiscountKind {
+  PERCENT
+  FIXED
+}
+
 model Business {
   id             String   @id @default(cuid())
   name           String
@@ -316,6 +323,9 @@ model Customer {
   taxId         String?  @map("tax_id")
   creditLimit   Int      @default(0) @map("credit_limit")   // cents, 0 = no credit
   creditBalance Int      @default(0) @map("credit_balance") // cents owed
+  // Default discount for this customer's lines that have no discount of their own. Null = none.
+  discountKind  DiscountKind? @map("discount_kind")
+  discountValue Int      @default(0) @map("discount_value")
   // Archived customers keep their history but cannot be chosen for new sales.
   isArchived    Boolean  @default(false) @map("is_archived")
   createdAt     DateTime @default(now()) @map("created_at")

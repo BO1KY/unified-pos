@@ -8,33 +8,32 @@ import { Modal } from "./Modal";
 export type PaymentLine = { method: "CASH" | "CARD" | "MOBILE_MONEY" | "CREDIT"; amount: number };
 type Customer = { id: string; name: string; creditLimit: number; creditBalance: number };
 
+// The customer is the one chosen on the order. It sets the discount and is the account for any credit.
 export function PaymentModal({
   total,
   currency,
-  customers,
+  customer,
   onConfirm,
   onClose,
   busy,
 }: {
   total: number;
   currency: string;
-  customers: Customer[];
-  onConfirm: (payments: PaymentLine[], customerId: string | null) => void;
+  customer: Customer | null;
+  onConfirm: (payments: PaymentLine[]) => void;
   onClose: () => void;
   busy: boolean;
 }) {
   const [lines, setLines] = useState<PaymentLine[]>([]);
   const [method, setMethod] = useState<PaymentLine["method"]>("CASH");
   const [input, setInput] = useState("");
-  const [customerId, setCustomerId] = useState("");
 
   const { balanceDue, change } = useMemo(() => applyPayments(total, lines), [total, lines]);
   const usesCredit = lines.some((l) => l.method === "CREDIT");
-  const selectedCustomer = customers.find((c) => c.id === customerId);
   const creditTotal = lines.filter((l) => l.method === "CREDIT").reduce((n, l) => n + l.amount, 0);
-  const availableCredit = selectedCustomer ? selectedCustomer.creditLimit - selectedCustomer.creditBalance : 0;
+  const availableCredit = customer ? customer.creditLimit - customer.creditBalance : 0;
   // Credit needs a customer with an account whose remaining limit covers the credit portion.
-  const creditOk = !usesCredit || (!!selectedCustomer && selectedCustomer.creditLimit > 0 && creditTotal <= availableCredit);
+  const creditOk = !usesCredit || (!!customer && customer.creditLimit > 0 && creditTotal <= availableCredit);
 
   function addLine(amountCents: number) {
     if (amountCents <= 0) return;
@@ -66,20 +65,15 @@ export function PaymentModal({
             ))}
           </div>
           {method === "CREDIT" && (
-            <select value={customerId} onChange={(e) => setCustomerId(e.target.value)} className="mb-3 w-full rounded-lg border border-slate-300 px-3 py-2">
-              <option value="">Select customer (required)</option>
-              {customers.map((c) => (
-                <option key={c.id} value={c.id} disabled={c.creditLimit === 0}>
-                  {c.creditLimit === 0
-                    ? `${c.name} (no credit account)`
-                    : `${c.name} (available ${formatMoney(c.creditLimit - c.creditBalance, currency)})`}
-                </option>
-              ))}
-            </select>
+            <p className="mb-3 rounded-lg bg-slate-50 px-3 py-2 text-sm">
+              {customer
+                ? <>Account: <span className="font-semibold">{customer.name}</span> · available {formatMoney(Math.max(0, availableCredit), currency)}</>
+                : "Choose a customer on the order to take credit."}
+            </p>
           )}
-          {usesCredit && customerId && !creditOk && (
+          {usesCredit && customer && !creditOk && (
             <p role="alert" className="mb-3 text-sm text-red-600">
-              {selectedCustomer?.creditLimit === 0
+              {customer.creditLimit === 0
                 ? "This customer does not have a credit account."
                 : `Credit limit exceeded: only ${formatMoney(Math.max(0, availableCredit), currency)} available.`}
             </p>
@@ -116,8 +110,8 @@ export function PaymentModal({
         </div>
       </div>
       <button
-        onClick={() => onConfirm(lines, usesCredit ? customerId || null : null)}
-        disabled={busy || lines.length === 0 || balanceDue > 0 || (usesCredit && !customerId) || !creditOk}
+        onClick={() => onConfirm(lines)}
+        disabled={busy || lines.length === 0 || balanceDue > 0 || (usesCredit && !customer) || !creditOk}
         className="mt-6 w-full rounded-lg bg-[var(--brand)] py-3 text-lg font-bold text-white disabled:opacity-40"
       >
         {busy ? "Processing…" : "Complete sale"}

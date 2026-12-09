@@ -1,7 +1,7 @@
 import { prisma } from "../../../../lib/db";
 import { ApiError, ok, readJson, requireSession, route } from "../../../../lib/http";
 import { quoteInclude } from "../../../../lib/quotes";
-import { priceCart } from "../../../../lib/pricing";
+import { priceCart, type CustomerDiscount } from "../../../../lib/pricing";
 import { quoteCreateSchema } from "../../../../lib/schemas";
 import { nextBranchNumber } from "../../../../lib/stock";
 
@@ -24,12 +24,14 @@ export const POST = route(async (req) => {
   const body = quoteCreateSchema.parse(await readJson(req));
 
   const quote = await prisma.$transaction(async (tx) => {
+    let customerDiscount: CustomerDiscount = null;
     if (body.customerId) {
       const customer = await tx.customer.findFirst({
         where: { id: body.customerId, businessId: session.businessId, isArchived: false },
-        select: { id: true },
+        select: { id: true, discountKind: true, discountValue: true },
       });
       if (!customer) throw new ApiError(422, "Customer not found or archived");
+      customerDiscount = customer.discountKind ? { kind: customer.discountKind, value: customer.discountValue } : null;
     }
 
     const productIds = [...new Set(body.items.map((i) => i.productId))];
@@ -39,7 +41,12 @@ export const POST = route(async (req) => {
     if (products.length !== productIds.length) throw new ApiError(422, "One or more products are unavailable");
     const byId = new Map(products.map((p) => [p.id, p]));
 
-    const priced = priceCart(body.items, byId, { honourUnitPrice: false, cartDiscount: body.cartDiscount });
+    const priced = priceCart(body.items, byId, {
+      honourUnitPrice: false,
+      cartDiscount: body.cartDiscount,
+      cartDiscountPercent: body.cartDiscountPercent,
+      customerDiscount,
+    });
     const number = await nextBranchNumber(tx, session.branchId, "QT");
     return tx.quote.create({
       data: {

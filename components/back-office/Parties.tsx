@@ -8,6 +8,7 @@ import { Modal } from "../pos/Modal";
 type Customer = {
   id: string; name: string; phone: string | null; email: string | null; taxId: string | null;
   creditLimit: number; creditBalance: number; isArchived: boolean;
+  discountKind: "PERCENT" | "FIXED" | null; discountValue: number;
 };
 type Supplier = { id: string; name: string; contact: string | null; email: string | null; taxId: string | null; isArchived: boolean };
 type Statement = Customer & {
@@ -23,6 +24,32 @@ const str = (v: unknown) => {
 };
 
 const METHOD_LABEL: Record<string, string> = { CASH: "Cash", CARD: "Card", MOBILE_MONEY: "Mobile money" };
+
+// A customer's default discount, for items with no discount of their own. The form takes a percentage
+// (10 means 10%) or an amount off each item. The API stores hundredths of a percent or cents.
+function discountFromForm(kind: string, raw: string): { discountKind: "PERCENT" | "FIXED" | null; discountValue: number } {
+  if (kind !== "PERCENT" && kind !== "FIXED") return { discountKind: null, discountValue: 0 };
+  const n = Number(raw);
+  if (!raw.trim() || Number.isNaN(n) || n <= 0) throw new Error("Enter the default discount, or choose no default discount.");
+  if (kind === "PERCENT") {
+    if (n > 100) throw new Error("A percentage discount cannot be more than 100.");
+    return { discountKind: "PERCENT", discountValue: Math.round(n * 100) };
+  }
+  return { discountKind: "FIXED", discountValue: toCentsInput(raw) };
+}
+
+function discountToForm(c: Customer): { kind: string; value: string } {
+  if (!c.discountKind) return { kind: "", value: "" };
+  return {
+    kind: c.discountKind,
+    value: c.discountKind === "PERCENT" ? String(c.discountValue / 100) : (c.discountValue / 100).toFixed(2),
+  };
+}
+
+function discountText(c: Customer): string {
+  if (!c.discountKind) return "—";
+  return c.discountKind === "PERCENT" ? `${c.discountValue / 100}% off` : `${money(c.discountValue)} off each item`;
+}
 
 export function Parties() {
   const [query, setQuery] = useState("");
@@ -83,6 +110,7 @@ export function Parties() {
           phone: str(f.get("phone")),
           email: str(f.get("email")),
           creditLimit: toCentsInput(String(f.get("creditLimit") ?? "")),
+          ...discountFromForm(String(f.get("discountKind") ?? ""), String(f.get("discountValue") ?? "")),
         },
       });
       await loadCustomers(query);
@@ -138,12 +166,13 @@ export function Parties() {
             Show archived customers
           </label>
           <Table
-            head={["Name", "Phone", "Credit limit", "Owed", ""]}
+            head={["Name", "Phone", "Credit limit", "Owed", "Default discount", ""]}
             rows={customers.map((c) => [
               c.isArchived ? `${c.name} (archived)` : c.name,
               c.phone ?? "—",
               money(c.creditLimit),
               money(c.creditBalance),
+              discountText(c),
               <span key="actions" className="flex flex-wrap gap-2">
                 <button onClick={() => setStatementFor(c.id)} className={btnGhost}>Statement</button>
                 <button onClick={() => setEditingCustomer(c)} className={btnGhost}>Edit</button>
@@ -160,6 +189,12 @@ export function Parties() {
             <input name="phone" placeholder="Phone" className={input} aria-label="Phone" />
             <input name="email" type="email" placeholder="Email" className={input} aria-label="Email" />
             <input name="creditLimit" inputMode="decimal" placeholder="Credit limit (0 = cash only)" className={input} aria-label="Credit limit" />
+            <select name="discountKind" defaultValue="" className={input} aria-label="Default discount type">
+              <option value="">No default discount</option>
+              <option value="PERCENT">Percentage off</option>
+              <option value="FIXED">Amount off each item</option>
+            </select>
+            <input name="discountValue" inputMode="decimal" placeholder="Default discount (e.g. 10 for 10%, or 1.00)" className={input} aria-label="Default discount value" />
             <button className={`${btn} sm:col-span-2`}>Add customer</button>
           </form>
         </Card>
@@ -253,6 +288,8 @@ function CustomerEditModal({ customer, onSaved, onClose }: { customer: Customer;
     email: customer.email ?? "",
     taxId: customer.taxId ?? "",
     creditLimit: (customer.creditLimit / 100).toFixed(2),
+    discountKind: discountToForm(customer).kind,
+    discountValue: discountToForm(customer).value,
   });
   const { error, run } = useAction();
   const set = (key: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) =>
@@ -269,6 +306,7 @@ function CustomerEditModal({ customer, onSaved, onClose }: { customer: Customer;
           email: str(form.email),
           taxId: str(form.taxId),
           creditLimit: toCentsInput(form.creditLimit),
+          ...discountFromForm(form.discountKind, form.discountValue),
         },
       });
       onSaved();
@@ -285,6 +323,22 @@ function CustomerEditModal({ customer, onSaved, onClose }: { customer: Customer;
         <label className="text-sm">
           Credit limit (0 = cash only)
           <input inputMode="decimal" value={form.creditLimit} onChange={set("creditLimit")} className={`${input} mt-1`} />
+        </label>
+        <label className="text-sm">
+          Default discount for items with no discount of their own
+          <select
+            value={form.discountKind}
+            onChange={(e) => setForm((f) => ({ ...f, discountKind: e.target.value }))}
+            className={`${input} mt-1`}
+          >
+            <option value="">No default discount</option>
+            <option value="PERCENT">Percentage off</option>
+            <option value="FIXED">Amount off each item</option>
+          </select>
+        </label>
+        <label className="text-sm">
+          Default discount value (e.g. 10 for 10%, or 1.00)
+          <input inputMode="decimal" value={form.discountValue} onChange={set("discountValue")} className={`${input} mt-1`} />
         </label>
         {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
         <div className="flex justify-end gap-2">

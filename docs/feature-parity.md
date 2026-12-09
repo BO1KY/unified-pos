@@ -16,7 +16,7 @@ Status key: **Built** = works in this app today. **Partial** = some of it exists
 | Suspended sales (park and recall) | Built | `HeldSale`; held on the server per branch, picked up once. Needs a connection. |
 | Quotes | Built | `Quote`, `QT-` numbers. Priced like a sale, no stock reserved, sold at the quoted prices once. |
 | Invoices (numbering, print) | Built | `INV-` numbers on first print; printed from the till or the Sales screen. Email not yet. |
-| Discounts and price rules | Partial | `discountTotal` on sales; no discount or price-rule module. |
+| Discounts and price rules | Partial | Line, cart and customer-default discounts, each a percentage or an amount. Quotes keep theirs. No discount report yet, and no separate price-rule module. |
 | Item kits (bundles sold together) | Missing | No model. |
 | Gift cards as a payment method and rewards | Missing | No model. |
 | Restaurant tables and kitchen printing | Missing | Out of scope for retail; large. |
@@ -108,9 +108,9 @@ Status key: **Built** = works in this app today. **Partial** = some of it exists
 
 ## Proposed build order
 
-Phase 1 (suspended sales, quotes, invoices and expenses) is built. What remains, in order:
+Phase 1 (suspended sales, quotes, invoices and expenses) and phase 2 (customer default discounts, line and cart percentages) are built. What remains, in order:
 
-1. Discounts and price rules.
+1. Discount reports, and price rules if still wanted (OSPOS has summary and per-customer discount reports).
 2. Item kits.
 3. Gift cards.
 4. Tax rules: two rates, customer tax codes, destination tax.

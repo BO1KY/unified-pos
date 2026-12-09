@@ -10,9 +10,10 @@ import {
   refreshReceiptBlock, refreshPinRoster, cachedPinRoster, takeOfflineReceiptNumber, findCashierByPin,
   getOfflineCashier, setOfflineCashier, type OfflineCashier,
 } from "../../lib/offline/till";
-import { formatMoney, toCents } from "../../lib/money";
-import { computeTotals, applyPayments, type CartLine } from "./totals";
+import { formatMoney } from "../../lib/money";
+import { computeTotals, applyPayments, saleItems, type CartLine, type CustomerDiscount } from "./totals";
 import { PaymentModal, type PaymentLine } from "./PaymentModal";
+import { DiscountModal } from "./DiscountModal";
 import { OpenShiftModal, CloseShiftModal, CashMovementModal, XReportModal } from "./ShiftModals";
 import { Modal } from "./Modal";
 import { Receipt, type ReceiptData } from "./Receipt";
@@ -28,18 +29,24 @@ type Business = {
   branches: { name: string }[]; logoUrl: string | null; brandFont: BrandFontKey; receiptFont: ReceiptFontKey;
   receiptPaperWidth: number; receiptAutoPrint: boolean;
 };
-type Customer = { id: string; name: string; creditLimit: number; creditBalance: number };
+type Customer = {
+  id: string; name: string; creditLimit: number; creditBalance: number;
+  discountKind: "PERCENT" | "FIXED" | null; discountValue: number;
+};
 // A cart parked on the server (POST /api/v1/held-sales). Prices are read again when it is recalled.
 type HeldCart = {
   id: string;
   label: string | null;
   createdAt: string;
   createdBy: { name: string } | null;
-  payload: { items: { productId: string; quantity: number; discount: number }[]; cartDiscount: number };
+  payload: {
+    items: { productId: string; quantity: number; discount: number; discountPercent: number }[];
+    cartDiscount: number; cartDiscountPercent: number; customerId: string | null;
+  };
 };
-type QuoteRow = QuoteResponse & { id: string; status: "OPEN" | "CONVERTED" | "CANCELLED" };
+type QuoteRow = QuoteResponse & { id: string; status: "OPEN" | "CONVERTED" | "CANCELLED"; customerId: string | null };
 type LoadedQuote = { id: string; number: string };
-type ModalName = "pay" | "shift" | "close" | "discount" | "switch" | "held" | "cash" | "xreport" | "quote" | "quotes";
+type ModalName = "pay" | "shift" | "close" | "discount" | "linediscount" | "switch" | "held" | "cash" | "xreport" | "quote" | "quotes";
 
 export function PosTerminal() {
   const db = getDb();
@@ -54,11 +61,15 @@ export function PosTerminal() {
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [lines, setLines] = useState<CartLine[]>([]);
   const [cartDiscount, setCartDiscount] = useState(0);
+  const [cartDiscountPercent, setCartDiscountPercent] = useState(0);
+  // The customer on the order. Sets the customer's default discount and is the account for credit.
+  const [customerId, setCustomerId] = useState("");
+  // The line whose discount is being set in the line discount modal.
+  const [lineDiscountId, setLineDiscountId] = useState<string | null>(null);
   const [held, setHeld] = useState<HeldCart[]>([]);
   const [quotes, setQuotes] = useState<QuoteRow[]>([]);
   // Set while a quote is in the cart. The server sells a quote as offered, so the cart cannot be edited then.
   const [loadedQuote, setLoadedQuote] = useState<LoadedQuote | null>(null);
-  const [quoteCustomerId, setQuoteCustomerId] = useState("");
   const [quoteNotes, setQuoteNotes] = useState("");
   // A printable invoice or quote, shown in its own modal.
   const [doc, setDoc] = useState<DocumentData | null>(null);
@@ -67,7 +78,6 @@ export function PosTerminal() {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const [receipt, setReceipt] = useState<ReceiptData | null>(null);
-  const [discountInput, setDiscountInput] = useState("");
   const [pin, setPin] = useState("");
   // Cashier switched to while offline (by PIN, on this till). Null while online.
   const [offlineCashier, setOfflineCashierState] = useState<OfflineCashier | null>(null);
@@ -179,7 +189,10 @@ export function PosTerminal() {
     setLines((prev) => {
       const idx = prev.findIndex((l) => l.productId === p.id);
       if (idx >= 0) return prev.map((l, i) => (i === idx ? { ...l, quantity: l.quantity + 1 } : l));
-      return [...prev, { productId: p.id, sku: p.sku, name: p.name, unitPrice: p.sellingPrice, taxRate: Number(p.taxRate), quantity: 1, discount: 0 }];
+      return [...prev, {
+        productId: p.id, sku: p.sku, name: p.name, unitPrice: p.sellingPrice, taxRate: Number(p.taxRate),
+        quantity: 1, discount: 0, discountPercent: 0,
+      }];
     });
     setQuery("");
   }
@@ -198,13 +211,31 @@ export function PosTerminal() {
     setLines((prev) => (qty <= 0 ? prev.filter((l) => l.productId !== productId) : prev.map((l) => (l.productId === productId ? { ...l, quantity: qty } : l))));
   }
 
+  function openLineDiscount(productId: string) {
+    if (loadedQuote) return flash("err", "A quote is sold at its quoted prices, so no discount can be changed");
+    setLineDiscountId(productId);
+    setModal("linediscount");
+  }
+
   function clearOrder() {
     setLines([]);
     setCartDiscount(0);
+    setCartDiscountPercent(0);
+    setCustomerId("");
     setLoadedQuote(null);
   }
 
-  const totals = useMemo(() => computeTotals(lines, cartDiscount), [lines, cartDiscount]);
+  const customer = useMemo(() => customers.find((c) => c.id === customerId) ?? null, [customers, customerId]);
+  // A loaded quote is sold at the prices it was offered at, so no customer default is added to it.
+  const pricingCustomer = useMemo<CustomerDiscount>(
+    () => (loadedQuote || !customer?.discountKind ? null : { kind: customer.discountKind, value: customer.discountValue }),
+    [customer, loadedQuote],
+  );
+  const lineTarget = lines.find((l) => l.productId === lineDiscountId);
+  const totals = useMemo(
+    () => computeTotals(lines, { cartDiscount, cartDiscountPercent }, pricingCustomer),
+    [lines, cartDiscount, cartDiscountPercent, pricingCustomer],
+  );
 
   async function holdCart() {
     if (lines.length === 0) return;
@@ -212,10 +243,14 @@ export function PosTerminal() {
     if (loadedQuote) return flash("err", "Clear the quote before holding this order");
     try {
       await api("/api/v1/held-sales", {
-        body: { items: lines.map((l) => ({ productId: l.productId, quantity: l.quantity, discount: l.discount })), cartDiscount },
+        body: {
+          items: lines.map((l) => ({ productId: l.productId, quantity: l.quantity, discount: l.discount, discountPercent: l.discountPercent })),
+          cartDiscount,
+          cartDiscountPercent,
+          customerId: customerId || null,
+        },
       });
-      setLines([]);
-      setCartDiscount(0);
+      clearOrder();
       await refreshHeld();
       flash("ok", "Cart held");
     } catch (err) {
@@ -244,10 +279,15 @@ export function PosTerminal() {
     setLines(
       h.payload.items.map((i) => {
         const p = products.find((x) => x.id === i.productId)!;
-        return { productId: p.id, sku: p.sku, name: p.name, unitPrice: p.sellingPrice, taxRate: Number(p.taxRate), quantity: i.quantity, discount: i.discount };
+        return {
+          productId: p.id, sku: p.sku, name: p.name, unitPrice: p.sellingPrice, taxRate: Number(p.taxRate),
+          quantity: i.quantity, discount: i.discount ?? 0, discountPercent: i.discountPercent ?? 0,
+        };
       }),
     );
-    setCartDiscount(h.payload.cartDiscount);
+    setCartDiscount(h.payload.cartDiscount ?? 0);
+    setCartDiscountPercent(h.payload.cartDiscountPercent ?? 0);
+    setCustomerId(h.payload.customerId ?? "");
     setModal(null);
     await refreshHeld().catch(() => null);
   }
@@ -279,15 +319,15 @@ export function PosTerminal() {
     try {
       const q = await api<QuoteRow>("/api/v1/quotes", {
         body: {
-          items: lines.map((l) => ({ productId: l.productId, quantity: l.quantity, discount: l.discount })),
+          items: lines.map((l) => ({ productId: l.productId, quantity: l.quantity, discount: l.discount, discountPercent: l.discountPercent })),
           cartDiscount,
-          customerId: quoteCustomerId || null,
+          cartDiscountPercent,
+          customerId: customerId || null,
           notes: quoteNotes.trim() || null,
         },
       });
       setDoc(quoteToDocument(q, business.name, business.logoUrl, business.branches?.[0]?.name ?? null, business.currencySymbol));
       clearOrder();
-      setQuoteCustomerId("");
       setQuoteNotes("");
       setModal(null);
       flash("ok", `Quote ${q.number} saved`);
@@ -307,11 +347,13 @@ export function PosTerminal() {
       if (!p) return flash("err", `${l.productName} is no longer available`);
       cart.push({
         productId: p.id, sku: p.sku, name: p.name, unitPrice: l.unitPrice, taxRate: Number(p.taxRate),
-        quantity: l.quantity, discount: l.discountAmount,
+        quantity: l.quantity, discount: l.discountAmount, discountPercent: 0,
       });
     }
     setLines(cart);
     setCartDiscount(0);
+    setCartDiscountPercent(0);
+    setCustomerId(q.customerId ?? "");
     setLoadedQuote({ id: q.id, number: q.number });
     setModal(null);
     flash("ok", `Quote ${q.number} loaded at its quoted prices`);
@@ -354,19 +396,22 @@ export function PosTerminal() {
     setModal("pay");
   }
 
-  async function completeSale(payments: PaymentLine[], customerId: string | null) {
+  async function completeSale(payments: PaymentLine[]) {
     if (!shift || !business) return;
     setBusy(true);
     const clientSaleUuid = crypto.randomUUID();
     const body = {
       clientSaleUuid,
       shiftId: shift.id,
-      customerId,
-      items: lines.map((l) => ({ productId: l.productId, quantity: l.quantity, unitPrice: l.unitPrice, discount: l.discount })),
+      customerId: customerId || null,
+      items: saleItems(lines, pricingCustomer, false),
       payments,
       cartDiscount,
+      cartDiscountPercent,
       quoteId: loadedQuote?.id ?? null,
     };
+    // Offline the server cannot look up the customer's discount, so the till sends the discounts it charged.
+    const offlineItems = saleItems(lines, pricingCustomer, true);
     const { change } = applyPayments(totals.total, payments);
     const baseReceipt = {
       createdAt: new Date().toISOString(),
@@ -405,6 +450,7 @@ export function PosTerminal() {
           offlineCreatedAt: offlineAt,
           payload: {
             ...body,
+            items: offlineItems,
             offlineCreatedAt: offlineAt,
             cashierId: offlineCashier?.id ?? null,
             offlineReceiptNumber: taken,
@@ -530,26 +576,61 @@ export function PosTerminal() {
               <button onClick={clearOrder} className="rounded bg-white px-2 py-1 font-semibold">Clear</button>
             </div>
           )}
+          <label className="flex items-center gap-2 border-b border-slate-200 px-4 py-2 text-sm">
+            <span className="text-slate-500">Customer</span>
+            <select
+              value={customerId}
+              onChange={(e) => setCustomerId(e.target.value)}
+              disabled={Boolean(loadedQuote)}
+              className="min-w-0 flex-1 rounded-lg border border-slate-300 px-2 py-1.5 disabled:bg-slate-100"
+            >
+              <option value="">Walk-in</option>
+              {customers.map((c) => (
+                <option key={c.id} value={c.id}>{c.name}{discountLabel(c, business?.currencySymbol)}</option>
+              ))}
+            </select>
+          </label>
           <div className="min-h-0 flex-1 overflow-y-auto">
             {lines.length === 0 && <p className="p-6 text-center text-slate-400">Scan or tap a product to start an order.</p>}
-            {totals.rows.map(({ line, total }) => (
+            {totals.rows.map(({ line, total, discount }) => (
               <div key={line.productId} className="flex items-center gap-3 border-b border-slate-100 px-4 py-3">
                 <div className="min-w-0 flex-1">
                   <div className="truncate font-medium">{line.name}</div>
-                  <div className="text-xs text-slate-500">{formatMoney(line.unitPrice, business?.currencySymbol)} each</div>
+                  <div className="text-xs text-slate-500">
+                    {formatMoney(line.unitPrice, business?.currencySymbol)} each
+                    {discount > 0 && <span className="text-green-700"> · {formatMoney(discount, business?.currencySymbol)} off</span>}
+                  </div>
                 </div>
                 <div className="flex items-center gap-2">
                   <button onClick={() => setQty(line.productId, line.quantity - 1)} disabled={Boolean(loadedQuote)} className="h-9 w-9 rounded-lg bg-slate-100 text-lg font-bold disabled:opacity-40" aria-label="Decrease">−</button>
                   <span className="w-8 text-center font-semibold">{line.quantity}</span>
                   <button onClick={() => setQty(line.productId, line.quantity + 1)} disabled={Boolean(loadedQuote)} className="h-9 w-9 rounded-lg bg-slate-100 text-lg font-bold disabled:opacity-40" aria-label="Increase">+</button>
                 </div>
+                <button
+                  onClick={() => openLineDiscount(line.productId)}
+                  disabled={Boolean(loadedQuote)}
+                  className="rounded-lg border border-slate-300 px-2 py-1 text-xs font-semibold disabled:opacity-40"
+                >
+                  Disc
+                </button>
                 <div className="w-20 text-right font-semibold">{formatMoney(total, business?.currencySymbol)}</div>
               </div>
             ))}
           </div>
 
           <div className="space-y-1 border-t border-slate-200 p-4 text-sm">
-            <Line label="Discounts" value={formatMoney(totals.discount, business?.currencySymbol)} />
+            <div className="flex items-center justify-between text-slate-600">
+              <span>Discounts</span>
+              <span className="flex items-center gap-2">
+                {formatMoney(totals.discount, business?.currencySymbol)}
+                <button
+                  onClick={() => (loadedQuote ? flash("err", "A quote is sold at its quoted prices, so no discount can be added") : setModal("discount"))}
+                  className="rounded border border-slate-300 px-2 py-0.5 text-xs font-semibold"
+                >
+                  Cart discount
+                </button>
+              </span>
+            </div>
             <Line label="Sub-total" value={formatMoney(totals.subtotal, business?.currencySymbol)} />
             <Line label="Tax" value={formatMoney(totals.tax, business?.currencySymbol)} />
             <div className="flex items-baseline justify-between pt-2 text-2xl font-bold text-[#0b2e4f]">
@@ -623,13 +704,29 @@ export function PosTerminal() {
         <XReportModal currency={business?.currencySymbol ?? "$"} onClose={() => setModal(null)} />
       )}
       {modal === "pay" && (
-        <PaymentModal total={totals.total} currency={business?.currencySymbol ?? "$"} customers={customers} busy={busy} onClose={() => setModal(null)} onConfirm={completeSale} />
+        <PaymentModal total={totals.total} currency={business?.currencySymbol ?? "$"} customer={customer} busy={busy} onClose={() => setModal(null)} onConfirm={completeSale} />
       )}
       {modal === "discount" && (
-        <Modal title="Cart discount" onClose={() => setModal(null)}>
-          <input autoFocus value={discountInput} onChange={(e) => setDiscountInput(e.target.value)} inputMode="decimal" placeholder="Amount off, e.g. 1.00" className="w-full rounded-lg border border-slate-300 px-3 py-2 text-lg" />
-          <button onClick={() => { setCartDiscount(toCents(Number(discountInput) || 0)); setDiscountInput(""); setModal(null); }} className="mt-4 w-full rounded-lg bg-[var(--brand)] py-2.5 font-semibold text-white">Apply discount</button>
-        </Modal>
+        <DiscountModal
+          title="Cart discount"
+          hint="Off the whole order, after line discounts. Choose a percentage or an amount."
+          value={{ amount: cartDiscount, percent: cartDiscountPercent }}
+          onApply={(v) => { setCartDiscount(v.amount); setCartDiscountPercent(v.percent); setModal(null); }}
+          onClose={() => setModal(null)}
+        />
+      )}
+      {modal === "linediscount" && lineTarget && (
+        <DiscountModal
+          title={`Discount: ${lineTarget.name}`}
+          hint="Off this line only, before the cart discount. Choose a percentage or an amount."
+          value={{ amount: lineTarget.discount, percent: lineTarget.discountPercent }}
+          onApply={(v) => {
+            setLines((prev) => prev.map((l) => (l.productId === lineTarget.productId ? { ...l, discount: v.amount, discountPercent: v.percent } : l)));
+            setLineDiscountId(null);
+            setModal(null);
+          }}
+          onClose={() => { setLineDiscountId(null); setModal(null); }}
+        />
       )}
       {modal === "held" && (
         <Modal title="Held carts" onClose={() => setModal(null)}>
@@ -658,13 +755,7 @@ export function PosTerminal() {
       {modal === "quote" && (
         <Modal title="Save as quote" onClose={() => setModal(null)}>
           <p className="mb-3 text-sm text-slate-500">A quote holds these prices and does not move stock. It is sold later from the Quotes list.</p>
-          <label className="mb-3 block text-sm">
-            <span className="mb-1 block font-medium">Customer (optional)</span>
-            <select value={quoteCustomerId} onChange={(e) => setQuoteCustomerId(e.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2">
-              <option value="">Walk-in</option>
-              {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </select>
-          </label>
+          <p className="mb-3 text-sm">Customer: <span className="font-semibold">{customer?.name ?? "Walk-in"}</span> <span className="text-slate-500">(change it on the order)</span></p>
           <label className="mb-1 block text-sm">
             <span className="mb-1 block font-medium">Notes (optional)</span>
             <textarea value={quoteNotes} onChange={(e) => setQuoteNotes(e.target.value)} maxLength={500} rows={3} className="w-full rounded-lg border border-slate-300 px-3 py-2" />
@@ -756,4 +847,12 @@ function Line({ label, value }: { label: string; value: string }) {
       <span>{value}</span>
     </div>
   );
+}
+
+// " · 10% off", or " · 1.00 off each item", shown beside a customer in the picker.
+function discountLabel(c: Customer, symbol?: string): string {
+  if (!c.discountKind || c.discountValue <= 0) return "";
+  return c.discountKind === "PERCENT"
+    ? ` · ${c.discountValue / 100}% off`
+    : ` · ${formatMoney(c.discountValue, symbol)} off each item`;
 }

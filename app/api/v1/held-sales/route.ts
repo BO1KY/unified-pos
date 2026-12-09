@@ -2,6 +2,7 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "../../../../lib/db";
 import { ApiError, ok, readJson, requireSession, route } from "../../../../lib/http";
 import { heldSaleSchema } from "../../../../lib/schemas";
+import { assertDiscountInputs } from "../../../../lib/pricing";
 
 // Carts parked at this branch's tills, oldest first so they are picked up in order.
 export const GET = route(async () => {
@@ -35,9 +36,16 @@ export const POST = route(async (req) => {
     if (!customer) throw new ApiError(422, "Customer not found or archived");
   }
 
+  assertDiscountInputs(body.items, body);
   const payload = {
-    items: body.items.map((i) => ({ productId: i.productId, quantity: i.quantity, discount: i.discount ?? 0 })),
+    items: body.items.map((i) => ({
+      productId: i.productId,
+      quantity: i.quantity,
+      discount: i.discount ?? 0,
+      discountPercent: i.discountPercent ?? 0,
+    })),
     cartDiscount: body.cartDiscount ?? 0,
+    cartDiscountPercent: body.cartDiscountPercent ?? 0,
     customerId: body.customerId ?? null,
   };
   const held = await prisma.heldSale.create({

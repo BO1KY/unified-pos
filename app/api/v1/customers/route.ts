@@ -1,7 +1,8 @@
 import { prisma } from "../../../../lib/db";
 import { ApiError, ok, readJson, requireSession, route } from "../../../../lib/http";
-import { partySchema } from "../../../../lib/schemas";
+import { customerCreateSchema } from "../../../../lib/schemas";
 import { can } from "../../../../lib/rbac";
+import { assertCustomerDiscount } from "../../../../lib/pricing";
 
 // Active customers by default. ?includeArchived=1 adds archived ones (for the back office).
 export const GET = route(async (req) => {
@@ -25,7 +26,10 @@ export const GET = route(async (req) => {
 export const POST = route(async (req) => {
   const session = await requireSession();
   if (!can.manageCustomers(session.role)) throw new ApiError(403, "Forbidden");
-  const body = partySchema.parse(await readJson(req));
+  const body = customerCreateSchema.parse(await readJson(req));
+  const discountKind = body.discountKind ?? null;
+  const discountValue = discountKind ? (body.discountValue ?? 0) : 0;
+  assertCustomerDiscount(discountKind, discountValue);
   return ok(
     await prisma.customer.create({
       data: {
@@ -35,6 +39,8 @@ export const POST = route(async (req) => {
         email: body.email ?? null,
         taxId: body.taxId ?? null,
         creditLimit: body.creditLimit ?? 0,
+        discountKind,
+        discountValue,
       },
     }),
     201,
